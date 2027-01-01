@@ -1,8 +1,9 @@
 import { collection, doc, getDocs, limit, query, setDoc, updateDoc } from 'firebase/firestore';
-import { Download, QrCode, RefreshCw, Trophy } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, Download, Pencil, QrCode, RefreshCw, Trophy, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AdminLayout } from '../../components/AdminLayout';
+import { ConfirmModal } from '../../components/ConfirmModal';
 import { logAdminAction } from '../../lib/adminAudit';
 import { db, makeSafeId } from '../../lib/firebase';
 import { exportRowsToCSV, exportRowsToExcel, exportTableToPDF, formatDate, formatINR } from '../../lib/scoring';
@@ -16,6 +17,13 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [refundTarget, setRefundTarget] = useState<Payment | null>(null);
+  const [cancelPrizeTarget, setCancelPrizeTarget] = useState<Prize | null>(null);
+  const [editPrize, setEditPrize] = useState<Prize | null>(null);
+  const [editPrizeAmount, setEditPrizeAmount] = useState(0);
+  const [editPrizeRef, setEditPrizeRef] = useState('');
+  const [busy, setBusy] = useState(false);
 
   // Prize creation form
   const [pTourId, setPTourId] = useState('');
@@ -123,26 +131,27 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
     return Array.from(map.values()).sort((a, b) => b.approved - a.approved);
   }, [payments]);
 
-  const handleMarkRefunded = async (pay: Payment) => {
-    const ref = window.prompt(
-      `Record manual UPI refund reference for ${pay.teamName} (${formatINR(pay.amount)}):`,
-      '',
-    );
-    if (ref === null) return;
-    const refundId = ref.trim().slice(0, 128) || `upi_ref_${Date.now()}`;
+  const confirmRefund = async (refInput: string) => {
+    if (!refundTarget) return;
+    setBusy(true);
+    setError('');
     setNotice('');
+    const refundId = refInput.trim().slice(0, 128) || `upi_ref_${Date.now()}`;
     try {
-      await updateDoc(doc(db, 'payments', pay.id), { status: 'Refunded', refundId });
+      await updateDoc(doc(db, 'payments', refundTarget.id), { status: 'Refunded', refundId });
       await logAdminAction(
         'REFUND_PAYMENT',
         'payment',
-        `Recorded manual UPI refund of ${formatINR(pay.amount)} to ${pay.teamName} (Ref: ${refundId})`,
-        pay.id,
+        `Recorded manual UPI refund of ${formatINR(refundTarget.amount)} to ${refundTarget.teamName} (Ref: ${refundId})`,
+        refundTarget.id,
       );
       setNotice(`Manual UPI refund recorded (${refundId}).`);
+      setRefundTarget(null);
       await load();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Unable to record refund.');
+      setError(err instanceof Error ? err.message : 'Unable to record refund.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -151,35 +160,92 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
     const tour = tournaments.find((t) => t.id === pTourId);
     const tm = teams.find((t) => t.id === pTeamId);
     if (!tour || !tm) return;
-    const id = makeSafeId('prize');
-    await setDoc(doc(db, 'prizes', id), {
-      tournamentId: tour.id,
-      tournamentName: tour.name,
-      tournamentDate: tour.tournamentDate,
-      rank: Number(pRank),
-      teamId: tm.id,
-      teamName: tm.name,
-      amount: Math.max(0, Number(pAmount)),
-      status: 'Pending',
-      payoutReference: pRef.trim().slice(0, 128),
-      published: true,
-      updatedAt: new Date().toISOString(),
-    });
-    await logAdminAction(
-      'PUBLISH_WINNER',
-      'prize',
-      `Published #${pRank} winner ${tm.name} (${formatINR(pAmount)}) for ${tour.name}`,
-      id,
-    );
-    setNotice(`Published ${tm.name} as #${pRank} winner.`);
-    setPRef('');
-    await load();
+    setError('');
+    setNotice('');
+    try {
+      const id = makeSafeId('prize');
+      await setDoc(doc(db, 'prizes', id), {
+        tournamentId: tour.id,
+        tournamentName: tour.name,
+        tournamentDate: tour.tournamentDate,
+        rank: Number(pRank),
+        teamId: tm.id,
+        teamName: tm.name,
+        amount: Math.max(0, Number(pAmount)),
+        status: 'Pending',
+        payoutReference: pRef.trim().slice(0, 128),
+        published: true,
+        updatedAt: new Date().toISOString(),
+      });
+      await logAdminAction(
+        'PUBLISH_WINNER',
+        'prize',
+        `Published #${pRank} winner ${tm.name} (${formatINR(pAmount)}) for ${tour.name}`,
+        id,
+      );
+      setNotice(`Published ${tm.name} as #${pRank} winner.`);
+      setPRef('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to publish winner.');
+    }
+  };
+
+  const handleSavePrizeEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editPrize) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await updateDoc(doc(db, 'prizes', editPrize.id), {
+        amount: Math.max(0, Number(editPrizeAmount)),
+        payoutReference: editPrizeRef.trim().slice(0, 128),
+        updatedAt: new Date().toISOString(),
+      });
+      await logAdminAction('UPDATE_PRIZE', 'prize', `Updated prize for ${editPrize.teamName} to ${formatINR(editPrizeAmount)}`, editPrize.id);
+      setNotice(`Updated prize record for ${editPrize.teamName}.`);
+      setEditPrize(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update prize record.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmCancelPrize = async (reason: string) => {
+    if (!cancelPrizeTarget) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await updateDoc(doc(db, 'prizes', cancelPrizeTarget.id), {
+        status: 'Cancelled',
+        published: false,
+        payoutReference: `CANCELLED: ${reason}`.slice(0, 128),
+        updatedAt: new Date().toISOString(),
+      });
+      await logAdminAction('CANCEL_PRIZE', 'prize', `Cancelled prize for ${cancelPrizeTarget.teamName}: ${reason}`, cancelPrizeTarget.id);
+      setNotice(`Cancelled prize record for ${cancelPrizeTarget.teamName}.`);
+      setCancelPrizeTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not cancel prize.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const updatePrizeStatus = async (p: Prize, status: PrizeStatus) => {
-    await updateDoc(doc(db, 'prizes', p.id), { status, updatedAt: new Date().toISOString() });
-    await logAdminAction('UPDATE_PRIZE_STATUS', 'prize', `Updated ${p.teamName} prize payout status to ${status}`, p.id);
-    await load();
+    setError('');
+    try {
+      await updateDoc(doc(db, 'prizes', p.id), { status, updatedAt: new Date().toISOString() });
+      await logAdminAction('UPDATE_PRIZE_STATUS', 'prize', `Updated ${p.teamName} prize payout status to ${status}`, p.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update prize status.');
+    }
   };
 
   const statusColor = (status: Payment['status']) => {
@@ -193,8 +259,15 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
     <AdminLayout title={tab === 'payments' ? 'Payment History & Revenue' : 'Prizes & Winners Management'}>
       <div className="space-y-6">
         {notice && (
-          <div className="p-3 rounded-lg bg-[#F5B82E]/15 border border-[#F5B82E]/30 text-sm text-[#FDE68A]">
-            {notice}
+          <div className="p-3.5 rounded-xl bg-[#16A34A]/15 border border-[#16A34A]/35 text-sm text-[#86EFAC] flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" /> {notice}</span>
+            <button type="button" onClick={() => setNotice('')} className="p-1 opacity-75 hover:opacity-100"><X className="w-4 h-4" /></button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#DC2626]/15 border border-[#DC2626]/35 text-sm text-[#FCA5A5] flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /> {error}</span>
+            <button type="button" onClick={() => setError('')} className="p-1 opacity-75 hover:opacity-100"><X className="w-4 h-4" /></button>
           </div>
         )}
 
@@ -418,7 +491,7 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
                           {(p.status === 'Approved' || p.status === 'Successful') && (
                             <button
                               type="button"
-                              onClick={() => handleMarkRefunded(p)}
+                              onClick={() => setRefundTarget(p)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#DC2626]/40 text-[#EF4444] rounded hover:bg-[#DC2626]/10"
                             >
                               <RefreshCw className="w-3 h-3" /> Record Refund
@@ -474,11 +547,12 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
                     <th className="py-3 px-3 text-right">Amount</th>
                     <th className="py-3 px-4 text-left">Reference</th>
                     <th className="py-3 px-4 text-left">Payout Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {prizes.length === 0 ? (
-                    <tr><td colSpan={6} className="py-10 text-center text-[#71717A]">No winners published yet.</td></tr>
+                    <tr><td colSpan={7} className="py-10 text-center text-[#71717A]">No winners published yet.</td></tr>
                   ) : (
                     prizes.map((p) => (
                       <tr key={p.id} className="border-b border-[#1E1E25] last:border-b-0">
@@ -490,14 +564,39 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
                         <td className="py-3 px-4">
                           <select
                             value={p.status}
-                            onChange={(e) => updatePrizeStatus(p, e.target.value as PrizeStatus)}
+                            onChange={(e) => void updatePrizeStatus(p, e.target.value as PrizeStatus)}
                             className="px-2 py-1 bg-[#08080A] border border-[#27272F] rounded text-xs"
                           >
                             <option value="Pending">Pending</option>
                             <option value="Processing">Processing</option>
                             <option value="Paid">Paid</option>
                             <option value="Failed">Failed</option>
+                            <option value="Cancelled">Cancelled</option>
                           </select>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditPrize(p);
+                              setEditPrizeAmount(p.amount);
+                              setEditPrizeRef(p.payoutReference || '');
+                            }}
+                            className="p-1.5 text-[#A1A1AA] hover:text-[#F5B82E]"
+                            title="Edit prize"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {p.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => setCancelPrizeTarget(p)}
+                              className="p-1.5 text-[#A1A1AA] hover:text-[#EF4444]"
+                              title="Cancel prize record"
+                            >
+                              <Ban className="w-4 h-4" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -508,6 +607,55 @@ export function AdminPaymentsAndPrizesPage({ tab = 'payments' }: { tab?: 'paymen
           </>
         )}
       </div>
+
+      {editPrize && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <form onSubmit={handleSavePrizeEdit} className="w-full max-w-md bg-[#111114] border border-[#27272F] rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-2xl font-bold text-[#F5F5F7]">
+              Edit Prize — {editPrize.teamName}
+            </h3>
+            <div>
+              <label className="block text-xs text-[#A1A1AA] mb-1">Prize Amount (INR)</label>
+              <input type="number" min={0} required value={editPrizeAmount} onChange={(e) => setEditPrizeAmount(Number(e.target.value))} className="w-full px-3.5 py-2.5 bg-[#08080A] border border-[#27272F] rounded-lg text-sm font-mono" />
+            </div>
+            <div>
+              <label className="block text-xs text-[#A1A1AA] mb-1">Payout Reference / Note</label>
+              <input value={editPrizeRef} onChange={(e) => setEditPrizeRef(e.target.value)} className="w-full px-3.5 py-2.5 bg-[#08080A] border border-[#27272F] rounded-lg text-sm" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditPrize(null)} className="px-4 py-2 text-xs border border-[#27272F] rounded-lg">Cancel</button>
+              <button type="submit" disabled={busy} className="px-5 py-2 text-xs font-semibold bg-[#F5B82E] text-[#08080A] rounded-lg">Save Prize</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(refundTarget)}
+        title="Record Manual UPI Refund"
+        message={`Record a manual UPI refund of ${refundTarget ? formatINR(refundTarget.amount) : ''} to "${refundTarget?.teamName || ''}". Original payment record remains preserved.`}
+        confirmLabel="Mark Refunded"
+        tone="warning"
+        requireReason
+        reasonLabel="Refund UPI Reference / UTR"
+        reasonPlaceholder="e.g., 512345678901"
+        busy={busy}
+        onCancel={() => setRefundTarget(null)}
+        onConfirm={(ref) => void confirmRefund(ref)}
+      />
+
+      <ConfirmModal
+        open={Boolean(cancelPrizeTarget)}
+        title="Cancel Prize Record"
+        message={`Cancel the prize payout entry for "${cancelPrizeTarget?.teamName || ''}"? It will be unpublished from winners.`}
+        confirmLabel="Cancel Prize"
+        tone="danger"
+        requireReason
+        reasonLabel="Cancellation reason"
+        busy={busy}
+        onCancel={() => setCancelPrizeTarget(null)}
+        onConfirm={(reason) => void confirmCancelPrize(reason)}
+      />
     </AdminLayout>
   );
 }

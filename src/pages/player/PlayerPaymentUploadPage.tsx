@@ -26,6 +26,7 @@ import { PlayerLayout } from '../../components/PlayerLayout';
 import { useAuth } from '../../context/AuthContext';
 import { OperationType, db, handleFirestoreError, makeSafeId } from '../../lib/firebase';
 import { downloadDataUrl, normalizeUtr, prepareUploadedImage } from '../../lib/media';
+import { runScreenshotOcr, type OcrVerificationResponse } from '../../lib/ocr';
 import { formatDate, formatINR } from '../../lib/scoring';
 import type {
   PaymentScreenshot,
@@ -37,7 +38,7 @@ import type {
 } from '../../lib/types';
 
 export function PlayerPaymentUploadPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, getIdToken } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTourId = searchParams.get('tournamentId') || '';
   const initialTeamId = searchParams.get('teamId') || '';
@@ -101,7 +102,13 @@ export function PlayerPaymentUploadPage() {
 
     if (resubmitParam) {
       const target = sList.find(
-        (s) => s.id === resubmitParam && (s.status === 'Rejected' || s.status === 'Resubmission Required'),
+        (s) =>
+          s.id === resubmitParam &&
+          (s.status === 'Rejected' ||
+            s.status === 'Resubmission Required' ||
+            s.status === 'UTR Mismatched' ||
+            s.status === 'Amount Mismatch' ||
+            s.status === 'Manual Review'),
       );
       if (target) {
         startResubmit(target);
@@ -273,15 +280,59 @@ export function PlayerPaymentUploadPage() {
       if (utrSnap.exists()) {
         const existingUtr = utrSnap.data();
         if (!resubmitTarget || existingUtr.submissionId !== resubmitTarget.id) {
-          setError(
-            `UTR "${cleanedUtr}" has already been submitted. Duplicate UTR entries are not allowed.`,
-          );
+          try {
+            await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+              recipientUid: 'admin',
+              recipientRole: 'admin',
+              title: `Duplicate UTR Attempt — ${selectedTour.name}`,
+              message: `${profile.fullName || 'Player'} (${selectedTeam.name}) attempted to reuse UTR "${cleanedUtr}".`,
+              category: 'Security',
+              read: false,
+              createdAt: now,
+            });
+          } catch {
+            // Non-blocking admin alert
+          }
+          setError('THIS TRANSACTION ID HAS ALREADY BEEN USED');
           setSubmitting(false);
           return;
         }
       }
 
-      setUploadProgress(45);
+      setUploadProgress(40);
+      const idToken = await getIdToken();
+      let ocrResult: OcrVerificationResponse | null = null;
+      if (idToken) {
+        try {
+          ocrResult = await runScreenshotOcr({
+            idToken,
+            imageDataUrl: screenshotDataUrl,
+            mimeType: screenshotMimeType,
+            enteredUtr: cleanedUtr,
+            expectedAmount: selectedTour.entryFee,
+            submittedAmount: parsedAmount,
+          });
+        } catch (ocrErr) {
+          ocrResult = {
+            extractedUtr: '',
+            normalizedEntered: cleanedUtr,
+            normalizedExtracted: '',
+            extractedAmount: null,
+            confidence: 'none',
+            confidenceScore: 0,
+            matchStatus: 'UNREADABLE',
+            amountMatch: Math.abs(parsedAmount - selectedTour.entryFee) < 0.01,
+            suggestedPaymentStatus: 'Manual Review',
+            suggestedRegistrationPaymentStatus: 'Manual Review',
+            suggestedRegistrationApprovalStatus: 'Payment Pending Verification',
+            ocrNotes: ocrErr instanceof Error ? `OCR error (${ocrErr.message}). Routed to manual review.` : 'Routed to manual review.',
+            processedAt: now,
+          };
+        }
+      }
+      const nextStatus = ocrResult?.suggestedPaymentStatus || 'Pending Verification';
+      const nextRegPayStatus = ocrResult?.suggestedRegistrationPaymentStatus || 'Pending Verification';
+      const nextRegApprovalStatus = ocrResult?.suggestedRegistrationApprovalStatus || 'Payment Pending Verification';
 
       if (resubmitTarget) {
         const subId = resubmitTarget.id;
@@ -299,15 +350,27 @@ export function PlayerPaymentUploadPage() {
 
         await updateDoc(doc(db, 'paymentSubmissions', subId), {
           utrNumber: cleanedUtr,
+          extractedUtr: (ocrResult?.extractedUtr || '').slice(0, 64),
+          expectedAmount: selectedTour.entryFee,
+          extractedAmount: ocrResult?.extractedAmount ?? null,
           amount: parsedAmount,
+          amountMatch: ocrResult?.amountMatch ?? Math.abs(parsedAmount - selectedTour.entryFee) < 0.01,
           paymentDate,
           paymentTime,
           screenshotFileName: screenshotFileName || 'payment-proof.webp',
-          status: 'Pending Verification',
+          ocrStatus: ocrResult?.matchStatus === 'UNREADABLE' ? 'unreadable' : 'completed',
+          ocrConfidence: ocrResult?.confidence || 'none',
+          ocrConfidenceScore: ocrResult?.confidenceScore ?? 0,
+          utrMatchStatus: ocrResult?.matchStatus || 'UNREADABLE',
+          ocrNotes: (ocrResult?.ocrNotes || '').slice(0, 600),
+          ocrProcessedAt: ocrResult?.processedAt || now,
+          status: nextStatus,
+          adminStatus: nextStatus === 'Rejected' ? 'Rejected' : 'Pending',
+          ...(nextStatus === 'Rejected' ? { rejectionReason: (ocrResult?.ocrNotes || 'UTR mismatch').slice(0, 500) } : {}),
           updatedAt: now,
         });
 
-        if (!utrSnap.exists()) {
+        if (!utrSnap.exists() && nextStatus !== 'Rejected') {
           await setDoc(doc(db, 'utrIndex', cleanedUtr), {
             utrNumber: cleanedUtr,
             submissionId: subId,
@@ -319,14 +382,16 @@ export function PlayerPaymentUploadPage() {
         if (resubmitTarget.registrationId) {
           await updateDoc(doc(db, 'tournamentRegistrations', resubmitTarget.registrationId), {
             paymentMethod: 'qr',
-            paymentStatus: 'Pending Verification',
+            paymentStatus: nextRegPayStatus,
+            approvalStatus: nextRegApprovalStatus,
             submissionId: subId,
+            updatedAt: now,
           });
         }
 
         if (resubmitTarget.paymentId) {
           await updateDoc(doc(db, 'payments', resubmitTarget.paymentId), {
-            status: 'Pending Verification',
+            status: nextStatus,
             verified: false,
             method: 'UPI QR',
             submissionId: subId,
@@ -335,7 +400,7 @@ export function PlayerPaymentUploadPage() {
         }
 
         setUploadProgress(100);
-        setSuccessCode(resubmitTarget.submissionCode);
+        setSuccessCode(`${resubmitTarget.submissionCode} (${nextStatus})`);
         setResubmitTarget(null);
       } else {
         const existingReg = registrations.find(
@@ -371,12 +436,14 @@ export function PlayerPaymentUploadPage() {
 
         setUploadProgress(65);
 
-        await setDoc(doc(db, 'utrIndex', cleanedUtr), {
-          utrNumber: cleanedUtr,
-          submissionId: subId,
-          userId: user.uid,
-          createdAt: now,
-        });
+        if (nextStatus !== 'Rejected') {
+          await setDoc(doc(db, 'utrIndex', cleanedUtr), {
+            utrNumber: cleanedUtr,
+            submissionId: subId,
+            userId: user.uid,
+            createdAt: now,
+          });
+        }
 
         await setDoc(doc(db, 'paymentSubmissions', subId), {
           submissionCode: subCode,
@@ -390,11 +457,23 @@ export function PlayerPaymentUploadPage() {
           registrationId: regId,
           paymentId: payId,
           utrNumber: cleanedUtr,
+          extractedUtr: (ocrResult?.extractedUtr || '').slice(0, 64),
+          expectedAmount: selectedTour.entryFee,
+          extractedAmount: ocrResult?.extractedAmount ?? null,
           amount: parsedAmount,
+          amountMatch: ocrResult?.amountMatch ?? Math.abs(parsedAmount - selectedTour.entryFee) < 0.01,
           paymentDate,
           paymentTime,
           screenshotFileName: screenshotFileName || 'payment-proof.webp',
-          status: 'Pending Verification',
+          ocrStatus: ocrResult?.matchStatus === 'UNREADABLE' ? 'unreadable' : 'completed',
+          ocrConfidence: ocrResult?.confidence || 'none',
+          ocrConfidenceScore: ocrResult?.confidenceScore ?? 0,
+          utrMatchStatus: ocrResult?.matchStatus || 'UNREADABLE',
+          ocrNotes: (ocrResult?.ocrNotes || '').slice(0, 600),
+          ocrProcessedAt: ocrResult?.processedAt || now,
+          status: nextStatus,
+          adminStatus: nextStatus === 'Rejected' ? 'Rejected' : 'Pending',
+          ...(nextStatus === 'Rejected' ? { rejectionReason: (ocrResult?.ocrNotes || 'UTR mismatch').slice(0, 500) } : {}),
           createdAt: now,
           updatedAt: now,
         });
@@ -404,9 +483,11 @@ export function PlayerPaymentUploadPage() {
         if (existingReg) {
           await updateDoc(doc(db, 'tournamentRegistrations', regId), {
             paymentMethod: 'qr',
-            paymentStatus: 'Pending Verification',
+            paymentStatus: nextRegPayStatus,
+            approvalStatus: nextRegApprovalStatus,
             paymentId: payId,
             submissionId: subId,
+            updatedAt: now,
           });
         } else {
           await setDoc(doc(db, 'tournamentRegistrations', regId), {
@@ -418,17 +499,18 @@ export function PlayerPaymentUploadPage() {
             captainUid: user.uid,
             entryFee: selectedTour.entryFee,
             paymentMethod: 'qr',
-            paymentStatus: 'Pending Verification',
+            paymentStatus: nextRegPayStatus,
             paymentId: payId,
             submissionId: subId,
-            approvalStatus: 'Pending',
+            approvalStatus: nextRegApprovalStatus,
             createdAt: now,
+            updatedAt: now,
           });
         }
 
         if (existingReg?.paymentId) {
           await updateDoc(doc(db, 'payments', payId), {
-            status: 'Pending Verification',
+            status: nextStatus,
             verified: false,
             method: 'UPI QR',
             submissionId: subId,
@@ -450,14 +532,28 @@ export function PlayerPaymentUploadPage() {
             method: 'UPI QR',
             channel: 'qr',
             utrNumber: cleanedUtr,
-            status: 'Pending Verification',
+            status: nextStatus,
             verified: false,
             createdAt: now,
           });
         }
 
+        try {
+          await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+            recipientUid: 'admin',
+            recipientRole: 'admin',
+            title: `New QR Payment Proof (${nextStatus}) — ${selectedTour.name}`.slice(0, 140),
+            message: `${selectedTeam.name} submitted ${formatINR(parsedAmount)} (UTR: ${cleanedUtr}, OCR: ${ocrResult?.extractedUtr || 'Unreadable'}).`.slice(0, 750),
+            category: 'Payment',
+            read: false,
+            createdAt: now,
+          });
+        } catch {
+          // Non-blocking admin alert
+        }
+
         setUploadProgress(100);
-        setSuccessCode(subCode);
+        setSuccessCode(`${subCode} (${nextStatus})`);
       }
 
       setUtrNumber('');
@@ -781,7 +877,7 @@ export function PlayerPaymentUploadPage() {
                 {/* Screenshot Upload Field */}
                 <div className="space-y-3">
                   <label className="block text-xs text-[#A1A1AA]">
-                    Payment Screenshot (PNG, JPG, JPEG, or WEBP · Max 5 MB)
+                    Payment Screenshot (PNG, JPG, JPEG, or WEBP · Max 10 MB)
                   </label>
                   <input
                     ref={fileInputRef}

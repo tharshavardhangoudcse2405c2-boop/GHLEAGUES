@@ -32,7 +32,11 @@ service cloud.firestore {
     }
 
     function isOptNumber(data, field) {
-      return !(field in data) || (data[field] is number);
+      return !(field in data) || data[field] == null || (data[field] is number);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || (data[field] is bool);
     }
 
     function isAdmin() {
@@ -42,11 +46,17 @@ service cloud.firestore {
       );
     }
 
+    function isOrganizerOf(tournamentId) {
+      return isSignedIn() && isValidId(tournamentId) &&
+        exists(/databases/$(database)/documents/tournaments/$(tournamentId)) &&
+        get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.organizerId == request.auth.uid;
+    }
+
     function isValidProfile(data) {
       return data.keys().hasAll(['uid', 'username', 'fullName', 'email', 'role', 'createdAt']) &&
         data.keys().hasOnly([
           'uid', 'username', 'fullName', 'email', 'phone', 'role',
-          'freeFireUid', 'avatarUrl', 'teamId', 'totalKills',
+          'freeFireUid', 'avatarUrl', 'teamId', 'suspended', 'totalKills',
           'totalBooyahs', 'totalMatches', 'totalPoints', 'createdAt', 'updatedAt'
         ]) &&
         data.uid is string && isValidId(data.uid) &&
@@ -60,6 +70,7 @@ service cloud.firestore {
         isOptString(data, 'avatarUrl', 500) &&
         isOptString(data, 'teamId', 128) &&
         isOptString(data, 'updatedAt', 40) &&
+        isOptBool(data, 'suspended') &&
         isOptNumber(data, 'totalKills') &&
         isOptNumber(data, 'totalBooyahs') &&
         isOptNumber(data, 'totalMatches') &&
@@ -78,7 +89,7 @@ service cloud.firestore {
       return data.keys().hasAll(['teamCode', 'name', 'captainUid', 'captainName', 'roster', 'createdAt']) &&
         data.keys().hasOnly([
           'teamCode', 'name', 'tag', 'logoUrl', 'captainUid', 'captainName',
-          'captainEmail', 'captainPhone', 'roster', 'memberUids',
+          'captainEmail', 'captainPhone', 'roster', 'memberUids', 'status',
           'matchesPlayed', 'booyahs', 'totalKills', 'totalPoints',
           'createdAt', 'updatedAt'
         ]) &&
@@ -90,8 +101,9 @@ service cloud.firestore {
         data.roster[0] is map &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         (!( 'memberUids' in data ) || (data.memberUids is list && data.memberUids.size() <= 5 && (data.memberUids.size() == 0 || data.memberUids[0] is string))) &&
+        (!( 'status' in data ) || data.status in ['Active', 'Pending', 'Approved', 'Rejected', 'Removed']) &&
         isOptString(data, 'tag', 10) &&
-        isOptString(data, 'logoUrl', 500) &&
+        isOptString(data, 'logoUrl', 950000) &&
         isOptString(data, 'captainEmail', 160) &&
         isOptString(data, 'captainPhone', 24) &&
         isOptString(data, 'updatedAt', 40) &&
@@ -124,10 +136,12 @@ service cloud.firestore {
           'matchTime', 'entryFee', 'prizePool', 'prizeBreakdown', 'maxTeams',
           'minTeams', 'registeredCount', 'numberOfMatches', 'rules',
           'scoringRules', 'qrEnabled', 'qrTitle', 'qrUpiId',
+          'organizerId', 'organizerName', 'organizerType', 'approvalStatus',
+          'publicationStatus', 'contactInfo', 'rejectionReason',
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.name is string && data.name.size() >= 3 && data.name.size() <= 100 &&
-        data.status in ['Upcoming', 'Registration Open', 'Registration Closed', 'Live', 'Completed', 'Cancelled'] &&
+        data.status in ['Upcoming', 'Registration Open', 'Registration Closed', 'Live', 'Completed', 'Cancelled', 'Archived', 'Pending Approval', 'Rejected'] &&
         data.entryFee is number && data.entryFee >= 0 &&
         data.prizePool is number && data.prizePool >= 0 &&
         data.maxTeams is number && data.maxTeams >= 2 && data.maxTeams <= 100 &&
@@ -137,8 +151,11 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() <= 40 &&
         (!( 'maps' in data ) || (data.maps is list && data.maps.size() <= 10 && (data.maps.size() == 0 || data.maps[0] is string))) &&
         (!( 'prizeBreakdown' in data ) || (data.prizeBreakdown is list && data.prizeBreakdown.size() <= 12 && (data.prizeBreakdown.size() == 0 || data.prizeBreakdown[0] is map))) &&
-        (!( 'qrEnabled' in data ) || data.qrEnabled is bool) &&
-        isOptString(data, 'bannerUrl', 500) &&
+        (!( 'organizerType' in data ) || data.organizerType in ['admin', 'player']) &&
+        (!( 'approvalStatus' in data ) || data.approvalStatus in ['Pending Admin Approval', 'Approved', 'Rejected']) &&
+        (!( 'publicationStatus' in data ) || data.publicationStatus in ['Draft', 'Published', 'Unpublished', 'Archived']) &&
+        isOptBool(data, 'qrEnabled') &&
+        isOptString(data, 'bannerUrl', 950000) &&
         isOptString(data, 'description', 2000) &&
         isOptString(data, 'gameMode', 30) &&
         isOptString(data, 'registrationOpenDate', 40) &&
@@ -147,10 +164,57 @@ service cloud.firestore {
         isOptString(data, 'rules', 4000) &&
         isOptString(data, 'qrTitle', 120) &&
         isOptString(data, 'qrUpiId', 120) &&
+        isOptString(data, 'organizerId', 128) &&
+        isOptString(data, 'organizerName', 80) &&
+        isOptString(data, 'contactInfo', 200) &&
+        isOptString(data, 'rejectionReason', 500) &&
         isOptString(data, 'updatedAt', 40) &&
         isOptNumber(data, 'minTeams') &&
         isOptNumber(data, 'registeredCount') &&
         isOptNumber(data, 'numberOfMatches');
+    }
+
+    function isValidTournamentProposal(data) {
+      return data.keys().hasAll([
+        'name', 'gameMode', 'maps', 'tournamentDate', 'entryFee', 'prizePool',
+        'maxTeams', 'minTeams', 'numberOfMatches', 'organizerId', 'organizerName',
+        'approvalStatus', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'name', 'bannerUrl', 'description', 'gameMode', 'maps',
+          'tournamentDate', 'matchTime', 'registrationOpenDate', 'registrationCloseDate',
+          'entryFee', 'prizePool', 'maxTeams', 'minTeams', 'numberOfMatches',
+          'rules', 'contactInfo', 'organizerId', 'organizerName', 'organizerEmail',
+          'approvalStatus', 'rejectionReason', 'publishedTournamentId',
+          'reviewedBy', 'reviewedByEmail', 'reviewedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 100 &&
+        data.gameMode in ['Squad', 'Duo', 'Solo', 'Clash Squad'] &&
+        data.maps is list && data.maps.size() >= 1 && data.maps.size() <= 10 &&
+        data.tournamentDate is string && data.tournamentDate.size() <= 40 &&
+        data.entryFee is number && data.entryFee >= 0 &&
+        data.prizePool is number && data.prizePool >= 0 &&
+        data.maxTeams is number && data.maxTeams >= 2 && data.maxTeams <= 100 &&
+        data.minTeams is number && data.minTeams >= 2 && data.minTeams <= 100 &&
+        data.numberOfMatches is number && data.numberOfMatches >= 1 && data.numberOfMatches <= 50 &&
+        data.organizerId is string && isValidId(data.organizerId) &&
+        data.organizerName is string && data.organizerName.size() >= 1 && data.organizerName.size() <= 80 &&
+        data.approvalStatus in ['Pending Admin Approval', 'Approved', 'Rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40 &&
+        isOptString(data, 'bannerUrl', 950000) &&
+        isOptString(data, 'description', 2000) &&
+        isOptString(data, 'matchTime', 40) &&
+        isOptString(data, 'registrationOpenDate', 40) &&
+        isOptString(data, 'registrationCloseDate', 40) &&
+        isOptString(data, 'rules', 4000) &&
+        isOptString(data, 'contactInfo', 200) &&
+        isOptString(data, 'organizerEmail', 160) &&
+        isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'publishedTournamentId', 128) &&
+        isOptString(data, 'reviewedBy', 128) &&
+        isOptString(data, 'reviewedByEmail', 160) &&
+        isOptString(data, 'reviewedAt', 40);
     }
 
     function isValidRegistration(data) {
@@ -161,8 +225,9 @@ service cloud.firestore {
       ]) &&
         data.keys().hasOnly([
           'registrationCode', 'tournamentId', 'tournamentName', 'teamId',
-          'teamName', 'captainUid', 'entryFee', 'paymentMethod', 'paymentStatus',
-          'paymentId', 'submissionId', 'approvalStatus', 'createdAt'
+          'teamName', 'captainUid', 'captainName', 'captainEmail', 'captainPhone',
+          'entryFee', 'paymentMethod', 'paymentStatus', 'paymentId',
+          'submissionId', 'approvalStatus', 'rejectionReason', 'createdAt', 'updatedAt'
         ]) &&
         data.registrationCode is string && data.registrationCode.size() >= 2 && data.registrationCode.size() <= 32 &&
         data.tournamentId is string && isValidId(data.tournamentId) &&
@@ -172,14 +237,24 @@ service cloud.firestore {
         data.captainUid is string && isValidId(data.captainUid) &&
         data.entryFee is number && data.entryFee >= 0 &&
         data.paymentStatus in [
-          'Pending', 'Pending Verification', 'Successful', 'Approved',
-          'Failed', 'Rejected', 'Resubmission Required', 'Refunded'
+          'Pending', 'Pending OCR', 'Pending Verification', 'UTR Matched',
+          'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval',
+          'Successful', 'Approved', 'Failed', 'Rejected', 'Resubmission Required', 'Refunded'
         ] &&
-        data.approvalStatus in ['Pending', 'Confirmed', 'Approved', 'Rejected'] &&
+        data.approvalStatus in [
+          'Draft', 'Submitted', 'Payment Pending Verification', 'Payment Rejected',
+          'Payment Approved', 'Registration Confirmed', 'Cancelled',
+          'Pending', 'Confirmed', 'Approved', 'Rejected'
+        ] &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'captainName', 80) &&
+        isOptString(data, 'captainEmail', 160) &&
+        isOptString(data, 'captainPhone', 24) &&
         isOptString(data, 'paymentMethod', 20) &&
         isOptString(data, 'paymentId', 128) &&
-        isOptString(data, 'submissionId', 128);
+        isOptString(data, 'submissionId', 128) &&
+        isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'updatedAt', 40);
     }
 
     function isValidMatch(data) {
@@ -190,31 +265,80 @@ service cloud.firestore {
         data.keys().hasOnly([
           'tournamentId', 'tournamentName', 'matchNumber', 'map',
           'matchDate', 'matchTime', 'status', 'roomPublished',
-          'participatingTeamIds', 'createdAt'
+          'participatingTeamIds', 'reminderMinutes', 'createdAt', 'updatedAt'
         ]) &&
         data.tournamentId is string && isValidId(data.tournamentId) &&
         data.tournamentName is string && data.tournamentName.size() <= 100 &&
         data.matchNumber is number && data.matchNumber >= 1 && data.matchNumber <= 200 &&
         data.map in ['Bermuda', 'Purgatory', 'Kalahari', 'Alpine', 'NeXTerra'] &&
         data.matchDate is string && data.matchDate.size() <= 40 &&
-        data.status in ['Upcoming', 'Room Details Published', 'Live', 'Completed', 'Results Published'] &&
+        data.status in ['Upcoming', 'Room Details Published', 'Live', 'Completed', 'Results Published', 'Cancelled'] &&
         data.roomPublished is bool &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         (!( 'participatingTeamIds' in data ) || (data.participatingTeamIds is list && data.participatingTeamIds.size() <= 48 && (data.participatingTeamIds.size() == 0 || data.participatingTeamIds[0] is string))) &&
-        isOptString(data, 'matchTime', 40);
+        (!( 'reminderMinutes' in data ) || (data.reminderMinutes is list && data.reminderMinutes.size() <= 6 && (data.reminderMinutes.size() == 0 || data.reminderMinutes[0] is number))) &&
+        isOptString(data, 'matchTime', 40) &&
+        isOptString(data, 'updatedAt', 40);
     }
 
     function isValidRoomDetails(data) {
       return data.keys().hasAll(['matchId', 'tournamentId', 'roomId', 'roomPassword', 'published', 'updatedAt']) &&
-        data.keys().hasOnly(['matchId', 'tournamentId', 'roomId', 'roomPassword', 'note', 'published', 'participantUids', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'matchId', 'tournamentId', 'tournamentName', 'matchNumber', 'map',
+          'matchDate', 'matchTime', 'roomId', 'roomPassword', 'note',
+          'published', 'publishedBy', 'publishedAt', 'participantUids',
+          'reminderMinutes', 'updatedAt'
+        ]) &&
         data.matchId is string && isValidId(data.matchId) &&
         data.tournamentId is string && isValidId(data.tournamentId) &&
         data.roomId is string && data.roomId.size() <= 40 &&
         data.roomPassword is string && data.roomPassword.size() <= 40 &&
         data.published is bool &&
         data.updatedAt is string && data.updatedAt.size() <= 40 &&
-        (!( 'participantUids' in data ) || (data.participantUids is list && data.participantUids.size() <= 100 && (data.participantUids.size() == 0 || data.participantUids[0] is string))) &&
-        isOptString(data, 'note', 300);
+        (!( 'participantUids' in data ) || (data.participantUids is list && data.participantUids.size() <= 200 && (data.participantUids.size() == 0 || data.participantUids[0] is string))) &&
+        (!( 'reminderMinutes' in data ) || (data.reminderMinutes is list && data.reminderMinutes.size() <= 6 && (data.reminderMinutes.size() == 0 || data.reminderMinutes[0] is number))) &&
+        isOptString(data, 'tournamentName', 100) &&
+        isOptNumber(data, 'matchNumber') &&
+        isOptString(data, 'map', 30) &&
+        isOptString(data, 'matchDate', 40) &&
+        isOptString(data, 'matchTime', 40) &&
+        isOptString(data, 'note', 300) &&
+        isOptString(data, 'publishedBy', 128) &&
+        isOptString(data, 'publishedAt', 40);
+    }
+
+    function isValidMatchNotification(data) {
+      return data.keys().hasAll([
+        'userId', 'tournamentId', 'tournamentName', 'matchId', 'matchNumber',
+        'map', 'matchDate', 'notificationType', 'title', 'message',
+        'scheduledAt', 'deliveryStatus', 'channelInApp', 'channelEmailStatus',
+        'channelPushStatus', 'read', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'userId', 'tournamentId', 'tournamentName', 'matchId', 'matchNumber',
+          'map', 'matchDate', 'matchTime', 'notificationType', 'title', 'message',
+          'scheduledAt', 'sentAt', 'deliveryStatus', 'channelInApp',
+          'channelEmailStatus', 'channelPushStatus', 'read', 'createdAt'
+        ]) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.tournamentId is string && isValidId(data.tournamentId) &&
+        data.tournamentName is string && data.tournamentName.size() <= 100 &&
+        data.matchId is string && isValidId(data.matchId) &&
+        data.matchNumber is number && data.matchNumber >= 1 &&
+        data.map is string && data.map.size() <= 40 &&
+        data.matchDate is string && data.matchDate.size() <= 40 &&
+        data.notificationType in ['room_published', 'reminder_30m', 'reminder_10m', 'match_start', 'match_updated', 'match_cancelled', 'custom'] &&
+        data.title is string && data.title.size() <= 140 &&
+        data.message is string && data.message.size() <= 1500 &&
+        data.scheduledAt is string && data.scheduledAt.size() <= 40 &&
+        data.deliveryStatus in ['scheduled', 'sent', 'cancelled', 'failed'] &&
+        data.channelInApp in ['delivered', 'pending', 'cancelled'] &&
+        data.channelEmailStatus in ['not_configured', 'queued', 'sent', 'failed'] &&
+        data.channelPushStatus in ['not_granted', 'sent', 'pending', 'unsupported'] &&
+        data.read is bool &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'matchTime', 40) &&
+        isOptString(data, 'sentAt', 40);
     }
 
     function isValidMatchResult(data) {
@@ -282,7 +406,7 @@ service cloud.firestore {
         data.status in ['draft', 'published'] &&
         data.enteredBy is string && isValidId(data.enteredBy) &&
         data.updatedAt is string && data.updatedAt.size() <= 40 &&
-        (!( 'publicUid' in data ) || data.publicUid is bool) &&
+        isOptBool(data, 'publicUid') &&
         isOptString(data, 'tournamentName', 100) &&
         isOptString(data, 'freeFireUid', 32);
     }
@@ -306,11 +430,12 @@ service cloud.firestore {
         data.payerUid is string && isValidId(data.payerUid) &&
         data.amount is number && data.amount >= 0 &&
         data.status in [
-          'Pending', 'Pending Verification', 'Successful', 'Approved',
-          'Failed', 'Rejected', 'Resubmission Required', 'Refunded'
+          'Pending', 'Pending OCR', 'Pending Verification', 'UTR Matched',
+          'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval',
+          'Successful', 'Approved', 'Failed', 'Rejected', 'Resubmission Required', 'Refunded'
         ] &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
-        (!( 'verified' in data ) || data.verified is bool) &&
+        isOptBool(data, 'verified') &&
         isOptString(data, 'registrationId', 128) &&
         isOptString(data, 'submissionId', 128) &&
         isOptString(data, 'payerName', 80) &&
@@ -349,9 +474,12 @@ service cloud.firestore {
         data.keys().hasOnly([
           'submissionCode', 'userId', 'playerName', 'playerEmail',
           'teamId', 'teamName', 'tournamentId', 'tournamentName',
-          'registrationId', 'paymentId', 'utrNumber', 'amount',
+          'registrationId', 'paymentId', 'utrNumber', 'extractedUtr',
+          'expectedAmount', 'extractedAmount', 'amount', 'amountMatch',
           'paymentDate', 'paymentTime', 'screenshotFileName',
-          'status', 'rejectionReason', 'resubmissionNote',
+          'ocrStatus', 'ocrConfidence', 'ocrConfidenceScore',
+          'utrMatchStatus', 'ocrNotes', 'ocrProcessedAt',
+          'status', 'adminStatus', 'rejectionReason', 'resubmissionNote',
           'verifiedBy', 'verifiedByEmail', 'verifiedAt', 'createdAt', 'updatedAt'
         ]) &&
         data.submissionCode is string && data.submissionCode.size() >= 3 && data.submissionCode.size() <= 40 &&
@@ -365,13 +493,28 @@ service cloud.firestore {
         data.amount is number && data.amount >= 0 &&
         data.paymentDate is string && data.paymentDate.size() <= 40 &&
         data.paymentTime is string && data.paymentTime.size() <= 40 &&
-        data.status in ['Pending Verification', 'Approved', 'Rejected', 'Resubmission Required'] &&
+        data.status in [
+          'Pending OCR', 'Pending Verification', 'UTR Matched', 'UTR Mismatched',
+          'Manual Review', 'Amount Mismatch', 'Pending Admin Approval',
+          'Approved', 'Rejected', 'Resubmission Required'
+        ] &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         data.updatedAt is string && data.updatedAt.size() <= 40 &&
+        (!( 'ocrStatus' in data ) || data.ocrStatus in ['pending', 'completed', 'unreadable', 'error']) &&
+        (!( 'ocrConfidence' in data ) || data.ocrConfidence in ['high', 'medium', 'low', 'none']) &&
+        (!( 'utrMatchStatus' in data ) || data.utrMatchStatus in ['MATCH', 'MISMATCH', 'UNREADABLE', 'PENDING']) &&
+        (!( 'adminStatus' in data ) || data.adminStatus in ['Pending', 'Approved', 'Rejected', 'Resubmission Required']) &&
+        isOptNumber(data, 'expectedAmount') &&
+        isOptNumber(data, 'extractedAmount') &&
+        isOptNumber(data, 'ocrConfidenceScore') &&
+        isOptBool(data, 'amountMatch') &&
         isOptString(data, 'playerEmail', 160) &&
         isOptString(data, 'registrationId', 128) &&
         isOptString(data, 'paymentId', 128) &&
+        isOptString(data, 'extractedUtr', 64) &&
         isOptString(data, 'screenshotFileName', 100) &&
+        isOptString(data, 'ocrNotes', 600) &&
+        isOptString(data, 'ocrProcessedAt', 40) &&
         isOptString(data, 'rejectionReason', 500) &&
         isOptString(data, 'resubmissionNote', 500) &&
         isOptString(data, 'verifiedBy', 128) &&
@@ -415,7 +558,7 @@ service cloud.firestore {
         data.teamId is string && isValidId(data.teamId) &&
         data.teamName is string && data.teamName.size() <= 60 &&
         data.amount is number && data.amount >= 0 &&
-        data.status in ['Pending', 'Processing', 'Paid', 'Failed'] &&
+        data.status in ['Pending', 'Processing', 'Paid', 'Failed', 'Cancelled'] &&
         data.published is bool &&
         data.updatedAt is string && data.updatedAt.size() <= 40 &&
         isOptString(data, 'tournamentDate', 40) &&
@@ -425,23 +568,26 @@ service cloud.firestore {
 
     function isValidAnnouncement(data) {
       return data.keys().hasAll(['title', 'body', 'category', 'createdBy', 'createdAt']) &&
-        data.keys().hasOnly(['title', 'body', 'category', 'tournamentId', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'body', 'category', 'tournamentId', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.body is string && data.body.size() >= 2 && data.body.size() <= 2000 &&
         data.category in ['Tournament', 'Schedule', 'Results', 'Winners', 'Prize', 'General'] &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
-        isOptString(data, 'tournamentId', 128);
+        isOptBool(data, 'published') &&
+        isOptString(data, 'tournamentId', 128) &&
+        isOptString(data, 'updatedAt', 40);
     }
 
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientUid', 'title', 'message', 'read', 'createdAt']) &&
-        data.keys().hasOnly(['recipientUid', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['recipientUid', 'recipientRole', 'title', 'message', 'category', 'read', 'createdAt']) &&
         data.recipientUid is string && isValidId(data.recipientUid) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
-        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 800 &&
         data.read is bool &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
+        (!( 'recipientRole' in data ) || data.recipientRole in ['player', 'admin']) &&
         isOptString(data, 'category', 40);
     }
 
@@ -492,6 +638,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) && isValidProfile(incoming()) &&
         incoming().uid == request.auth.uid &&
         userId == request.auth.uid &&
+        (!( 'suspended' in incoming() ) || incoming().suspended == false) &&
         (
           incoming().role == 'player' ||
           (incoming().role == 'admin' && isAdmin())
@@ -572,30 +719,83 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(inviteId) && (isAdmin() || existing().captainUid == request.auth.uid);
     }
 
-    // 5. Tournaments (public read, admin write)
+    // 5. Tournaments (public read for published/legacy tournaments; admin write; organizer limited updates)
     match /tournaments/{tournamentId} {
-      allow get: if isValidId(tournamentId);
+      allow get: if isValidId(tournamentId) && (
+        isAdmin() ||
+        !( 'publicationStatus' in existing() ) ||
+        existing().publicationStatus == 'Published' ||
+        (isSignedIn() && existing().organizerId == request.auth.uid)
+      );
       allow list: if true;
       allow create: if isAdmin() && isValidId(tournamentId) && isValidTournament(incoming()) &&
         incoming().createdBy == request.auth.uid;
-      allow update: if isAdmin() && isValidId(tournamentId) && isValidTournament(incoming()) &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt;
+      allow update: if isSignedIn() && isValidId(tournamentId) && isValidTournament(incoming()) && (
+        isAdmin() ||
+        (
+          existing().organizerId == request.auth.uid &&
+          existing().approvalStatus == 'Approved' &&
+          incoming().organizerId == existing().organizerId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().entryFee == existing().entryFee &&
+          incoming().approvalStatus == existing().approvalStatus &&
+          incoming().publicationStatus == existing().publicationStatus &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'description', 'rules', 'contactInfo', 'matchTime', 'updatedAt'
+          ])
+        )
+      );
       allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // 5b. Player Tournament Proposals (private until approved by Admin)
+    match /tournamentProposals/{proposalId} {
+      allow get: if isSignedIn() && isValidId(proposalId) && (isAdmin() || existing().organizerId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.organizerId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(proposalId) && isValidTournamentProposal(incoming()) &&
+        incoming().organizerId == request.auth.uid &&
+        incoming().approvalStatus == 'Pending Admin Approval';
+      allow update: if isSignedIn() && isValidId(proposalId) && isValidTournamentProposal(incoming()) && (
+        isAdmin() ||
+        (
+          existing().organizerId == request.auth.uid &&
+          existing().approvalStatus == 'Pending Admin Approval' &&
+          incoming().approvalStatus == 'Pending Admin Approval' &&
+          incoming().organizerId == existing().organizerId &&
+          incoming().createdAt == existing().createdAt
+        )
+      );
+      allow delete: if isSignedIn() && isValidId(proposalId) && (
+        isAdmin() || (existing().organizerId == request.auth.uid && existing().approvalStatus == 'Pending Admin Approval')
+      );
     }
 
     // 6. Tournament Registrations
     match /tournamentRegistrations/{regId} {
-      allow get: if isSignedIn() && isValidId(regId) && (isAdmin() || existing().captainUid == request.auth.uid);
-      allow list: if isSignedIn() && (isAdmin() || resource.data.captainUid == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(regId) && (
+        isAdmin() ||
+        existing().captainUid == request.auth.uid ||
+        isOrganizerOf(existing().tournamentId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.captainUid == request.auth.uid ||
+        isOrganizerOf(resource.data.tournamentId)
+      );
       allow create: if isSignedIn() && isValidId(regId) && isValidRegistration(incoming()) &&
         incoming().captainUid == request.auth.uid &&
         exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
         exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
         (
           isAdmin() ||
-          (incoming().paymentStatus in ['Pending', 'Pending Verification'] && incoming().approvalStatus == 'Pending') ||
-          (incoming().entryFee == 0 && incoming().approvalStatus == 'Pending')
+          (
+            incoming().paymentStatus in [
+              'Pending', 'Pending OCR', 'Pending Verification', 'UTR Matched',
+              'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval', 'Rejected'
+            ] &&
+            incoming().approvalStatus in ['Draft', 'Submitted', 'Payment Pending Verification', 'Payment Rejected', 'Pending']
+          )
         );
       allow update: if isSignedIn() && isValidId(regId) && isValidRegistration(incoming()) && (
         isAdmin() ||
@@ -605,10 +805,14 @@ service cloud.firestore {
           incoming().tournamentId == existing().tournamentId &&
           incoming().teamId == existing().teamId &&
           incoming().entryFee == existing().entryFee &&
-          incoming().approvalStatus == existing().approvalStatus &&
-          incoming().paymentStatus in ['Pending', 'Pending Verification'] &&
+          incoming().paymentStatus in [
+            'Pending', 'Pending OCR', 'Pending Verification', 'UTR Matched',
+            'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval', 'Rejected'
+          ] &&
+          incoming().approvalStatus in ['Draft', 'Submitted', 'Payment Pending Verification', 'Payment Rejected', 'Pending'] &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'paymentMethod', 'paymentStatus', 'paymentId', 'submissionId'
+            'paymentMethod', 'paymentStatus', 'approvalStatus', 'paymentId',
+            'submissionId', 'rejectionReason', 'updatedAt'
           ])
         )
       );
@@ -650,6 +854,25 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(matchId);
     }
 
+    // 8b. Match Notifications & Automatic Reminders
+    match /matchNotifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(notifId) && isValidMatchNotification(incoming());
+      allow update: if isSignedIn() && isValidId(notifId) && isValidMatchNotification(incoming()) && (
+        isAdmin() ||
+        (
+          existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().matchId == existing().matchId &&
+          incoming().title == existing().title &&
+          incoming().message == existing().message &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
     // 9. Match Results (official published results are public; drafts & writes admin only)
     match /matchResults/{resultId} {
       allow get: if isValidId(resultId) && (existing().status == 'published' || isAdmin());
@@ -689,14 +912,20 @@ service cloud.firestore {
         incoming().payerUid == request.auth.uid &&
         (
           isAdmin() ||
-          (incoming().status in ['Pending', 'Pending Verification'] && (!( 'verified' in incoming() ) || incoming().verified == false))
+          (
+            incoming().status in [
+              'Pending', 'Pending OCR', 'Pending Verification', 'UTR Matched',
+              'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval', 'Rejected'
+            ] &&
+            (!( 'verified' in incoming() ) || incoming().verified == false)
+          )
         );
       allow update: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) && (
         isAdmin() ||
         (
           existing().payerUid == request.auth.uid &&
-          existing().status in ['Rejected', 'Resubmission Required', 'Pending'] &&
-          incoming().status == 'Pending Verification' &&
+          existing().status in ['Rejected', 'Resubmission Required', 'Pending', 'UTR Mismatched', 'Amount Mismatch', 'Manual Review'] &&
+          incoming().status in ['Pending Verification', 'Pending Admin Approval', 'Manual Review', 'Amount Mismatch', 'Rejected'] &&
           (!( 'verified' in incoming() ) || incoming().verified == false) &&
           incoming().payerUid == existing().payerUid &&
           incoming().amount == existing().amount &&
@@ -708,26 +937,33 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(paymentId);
     }
 
-    // 10b. Manual QR Payment Submissions (players submit & view own; only admins approve/reject)
+    // 10b. Manual QR Payment Submissions (players submit & view own; only admins approve)
     match /paymentSubmissions/{submissionId} {
       allow get: if isSignedIn() && isValidId(submissionId) && (isAdmin() || existing().userId == request.auth.uid);
       allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(submissionId) && isValidPaymentSubmission(incoming()) &&
         incoming().userId == request.auth.uid &&
-        incoming().status == 'Pending Verification';
+        incoming().status in [
+          'Pending OCR', 'Pending Verification', 'UTR Matched', 'UTR Mismatched',
+          'Manual Review', 'Amount Mismatch', 'Pending Admin Approval', 'Rejected'
+        ] &&
+        (!( 'adminStatus' in incoming() ) || incoming().adminStatus in ['Pending', 'Rejected']);
       allow update: if isSignedIn() && isValidId(submissionId) && isValidPaymentSubmission(incoming()) && (
         isAdmin() ||
         (
           existing().userId == request.auth.uid &&
-          existing().status in ['Rejected', 'Resubmission Required'] &&
-          incoming().status == 'Pending Verification' &&
+          existing().status in ['Rejected', 'Resubmission Required', 'UTR Mismatched', 'Amount Mismatch', 'Manual Review'] &&
+          incoming().status in ['Pending OCR', 'Pending Verification', 'UTR Matched', 'UTR Mismatched', 'Manual Review', 'Amount Mismatch', 'Pending Admin Approval', 'Rejected'] &&
+          (!( 'adminStatus' in incoming() ) || incoming().adminStatus in ['Pending', 'Rejected']) &&
           incoming().userId == existing().userId &&
           incoming().tournamentId == existing().tournamentId &&
           incoming().teamId == existing().teamId &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'utrNumber', 'amount', 'paymentDate', 'paymentTime',
-            'screenshotFileName', 'status', 'updatedAt'
+            'utrNumber', 'extractedUtr', 'extractedAmount', 'expectedAmount', 'amount',
+            'amountMatch', 'paymentDate', 'paymentTime', 'screenshotFileName',
+            'ocrStatus', 'ocrConfidence', 'ocrConfidenceScore', 'utrMatchStatus',
+            'ocrNotes', 'ocrProcessedAt', 'status', 'adminStatus', 'rejectionReason', 'updatedAt'
           ])
         )
       );
@@ -765,21 +1001,38 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(prizeId);
     }
 
-    // 12. Announcements (public read, admin write)
+    // 12. Announcements (public read; admin or approved tournament organizer write)
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) &&
-        incoming().createdBy == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        (
+          isAdmin() ||
+          ('tournamentId' in incoming() && isOrganizerOf(incoming().tournamentId))
+        );
       allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming());
       allow delete: if isAdmin() && isValidId(announcementId);
     }
 
-    // 13. Notifications (private per recipient or admin)
+    // 13. Notifications (private per recipient or admin; players may send admin alerts)
     match /notifications/{notificationId} {
-      allow get: if isSignedIn() && isValidId(notificationId) && (isAdmin() || existing().recipientUid == request.auth.uid);
-      allow list: if isSignedIn() && (isAdmin() || resource.data.recipientUid == request.auth.uid);
-      allow create: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming());
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        existing().recipientUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recipientUid == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().recipientUid == 'admin' &&
+          incoming().recipientRole == 'admin' &&
+          incoming().read == false
+        )
+      );
       allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) && (
         isAdmin() ||
         (

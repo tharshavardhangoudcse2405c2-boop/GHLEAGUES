@@ -111,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (snap.exists()) {
           const existing = snap.data() as Profile;
           setProfile(existing);
-          setIsAdmin(adminFlag || existing.role === 'admin');
+          setIsAdmin(adminFlag);
           return { profile: existing, isAdmin: adminFlag };
         }
       } catch (error) {

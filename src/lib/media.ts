@@ -1,5 +1,5 @@
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-const MAX_RAW_BYTES = 5 * 1024 * 1024; // 5 MB user upload limit
+const MAX_RAW_BYTES = 10 * 1024 * 1024; // 10 MB user upload limit
 const MAX_DATA_URL_LENGTH = 900_000; // Keep comfortably under Firestore 1 MiB document cap
 
 export interface PreparedImage {
@@ -15,7 +15,7 @@ export function isSafeImageDataUrl(value?: string | null): boolean {
 }
 
 /**
- * Validates PNG/JPG/JPEG/WEBP up to 5 MB and optimizes resolution/quality
+ * Validates PNG/JPG/JPEG/WEBP up to 10 MB and optimizes resolution/quality
  * so QR codes and payment screenshots remain sharp while fitting securely
  * inside persistent Firestore documents.
  */
@@ -27,7 +27,7 @@ export async function prepareUploadedImage(
     throw new Error('Only PNG, JPG, JPEG, or WEBP image files are allowed.');
   }
   if (file.size > MAX_RAW_BYTES) {
-    throw new Error('File size must be 5 MB or less.');
+    throw new Error('File size must be 10 MB or less.');
   }
 
   const rawDataUrl = await readFileAsDataUrl(file);

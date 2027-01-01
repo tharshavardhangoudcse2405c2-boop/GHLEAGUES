@@ -22,6 +22,7 @@ import { AdminQrPaymentsPage } from './pages/admin/AdminQrPaymentsPage';
 import { AdminResultsPage } from './pages/admin/AdminResultsPage';
 import { AdminTeamsAndPlayersPage } from './pages/admin/AdminTeamsAndPlayersPage';
 import { AdminTournamentsPage } from './pages/admin/AdminTournamentsPage';
+import { PlayerCreateTournamentPage } from './pages/player/PlayerCreateTournamentPage';
 import { PlayerDashboardPage } from './pages/player/PlayerDashboardPage';
 import { PlayerJoinTournamentPage } from './pages/player/PlayerJoinTournamentPage';
 import { PlayerPaymentUploadPage } from './pages/player/PlayerPaymentUploadPage';
@@ -77,9 +78,11 @@ export default function App() {
             <Route path="/player/profile" element={<RequirePlayer><PlayerProfilePage /></RequirePlayer>} />
             <Route path="/player/team" element={<RequirePlayer><PlayerTeamPage /></RequirePlayer>} />
             <Route path="/player/tournaments" element={<RequirePlayer><PlayerJoinTournamentPage /></RequirePlayer>} />
+            <Route path="/player/create-tournament" element={<RequirePlayer><PlayerCreateTournamentPage /></RequirePlayer>} />
             <Route path="/player/my-tournaments" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="my-tournaments" /></RequirePlayer>} />
             <Route path="/player/matches" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="matches" /></RequirePlayer>} />
             <Route path="/player/room-details" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="room-details" /></RequirePlayer>} />
+            <Route path="/player/reminders" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="reminders" /></RequirePlayer>} />
             <Route path="/player/results" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="results" /></RequirePlayer>} />
             <Route path="/player/leaderboard" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="leaderboard" /></RequirePlayer>} />
             <Route path="/player/stats" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="stats" /></RequirePlayer>} />

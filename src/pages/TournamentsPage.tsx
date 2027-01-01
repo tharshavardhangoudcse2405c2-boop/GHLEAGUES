@@ -33,6 +33,18 @@ export function TournamentsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tournaments.filter((t) => {
+      if (
+        t.publicationStatus === 'Unpublished' ||
+        t.publicationStatus === 'Archived' ||
+        t.publicationStatus === 'Draft' ||
+        t.status === 'Archived' ||
+        t.status === 'Pending Approval' ||
+        t.status === 'Rejected' ||
+        t.approvalStatus === 'Pending Admin Approval' ||
+        t.approvalStatus === 'Rejected'
+      ) {
+        return false;
+      }
       if (statusFilter !== 'All' && t.status !== statusFilter) return false;
       if (q && !t.name.toLowerCase().includes(q) && !(t.maps || []).join(' ').toLowerCase().includes(q)) return false;
       return true;

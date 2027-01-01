@@ -69,9 +69,24 @@ export function HomePage() {
     () => [...results].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5),
     [results],
   );
-  const totalPrizeMoney = useMemo(
-    () => tournaments.reduce((sum, t) => sum + (t.prizePool || 0), 0),
+  const visibleTournaments = useMemo(
+    () =>
+      tournaments.filter(
+        (t) =>
+          t.publicationStatus !== 'Unpublished' &&
+          t.publicationStatus !== 'Archived' &&
+          t.publicationStatus !== 'Draft' &&
+          t.status !== 'Archived' &&
+          t.status !== 'Pending Approval' &&
+          t.status !== 'Rejected' &&
+          t.approvalStatus !== 'Pending Admin Approval' &&
+          t.approvalStatus !== 'Rejected',
+      ),
     [tournaments],
+  );
+  const totalPrizeMoney = useMemo(
+    () => visibleTournaments.reduce((sum, t) => sum + (t.prizePool || 0), 0),
+    [visibleTournaments],
   );
   const totalPlayers = useMemo(
     () => teams.reduce((sum, t) => sum + (t.roster?.length || 0), 0),
@@ -79,13 +94,23 @@ export function HomePage() {
   );
   const featuredTournaments = useMemo(
     () =>
-      [...tournaments]
+      [...visibleTournaments]
         .sort((a, b) => {
-          const order = { Live: 0, 'Registration Open': 1, Upcoming: 2, 'Registration Closed': 3, Completed: 4, Cancelled: 5 };
+          const order: Record<string, number> = {
+            Live: 0,
+            'Registration Open': 1,
+            Upcoming: 2,
+            'Registration Closed': 3,
+            Completed: 4,
+            Cancelled: 5,
+            Archived: 6,
+            'Pending Approval': 7,
+            Rejected: 8,
+          };
           return (order[a.status] ?? 9) - (order[b.status] ?? 9);
         })
         .slice(0, 6),
-    [tournaments],
+    [visibleTournaments],
   );
 
   return (

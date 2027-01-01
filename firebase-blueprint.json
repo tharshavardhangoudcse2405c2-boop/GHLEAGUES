@@ -418,6 +418,56 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tournamentId", "matchId", "matchNumber", "teamId", "teamName", "playerName", "kills", "status", "enteredBy", "updatedAt"]
+    },
+    "TournamentProposal": {
+      "title": "TournamentProposal",
+      "description": "Player-submitted tournament proposal awaiting mandatory admin approval before publication.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "gameMode": { "type": "string", "enum": ["Squad", "Duo", "Solo", "Clash Squad"] },
+        "maps": { "type": "array" },
+        "tournamentDate": { "type": "string", "maxLength": 40 },
+        "entryFee": { "type": "number" },
+        "prizePool": { "type": "number" },
+        "maxTeams": { "type": "number" },
+        "minTeams": { "type": "number" },
+        "numberOfMatches": { "type": "number" },
+        "organizerId": { "type": "string", "maxLength": 128 },
+        "organizerName": { "type": "string", "maxLength": 80 },
+        "approvalStatus": { "type": "string", "enum": ["Pending Admin Approval", "Approved", "Rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "publishedTournamentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "gameMode", "maps", "tournamentDate", "entryFee", "prizePool", "maxTeams", "minTeams", "numberOfMatches", "organizerId", "organizerName", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "MatchNotification": {
+      "title": "MatchNotification",
+      "description": "Scheduled and dispatched match room and Asia/Kolkata reminder records per confirmed participant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "map": { "type": "string", "maxLength": 40 },
+        "matchDate": { "type": "string", "maxLength": 40 },
+        "notificationType": { "type": "string", "enum": ["room_published", "reminder_30m", "reminder_10m", "match_start", "match_updated", "match_cancelled", "custom"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "deliveryStatus": { "type": "string", "enum": ["scheduled", "sent", "cancelled", "failed"] },
+        "channelInApp": { "type": "string", "enum": ["delivered", "pending", "cancelled"] },
+        "channelEmailStatus": { "type": "string", "enum": ["not_configured", "queued", "sent", "failed"] },
+        "channelPushStatus": { "type": "string", "enum": ["not_granted", "sent", "pending", "unsupported"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tournamentId", "tournamentName", "matchId", "matchNumber", "map", "matchDate", "notificationType", "title", "message", "scheduledAt", "deliveryStatus", "channelInApp", "channelEmailStatus", "channelPushStatus", "read", "createdAt"]
     }
   },
   "firestore": {
@@ -441,6 +491,10 @@
       "schema": { "$ref": "#/entities/Tournament" },
       "description": "Public tournament listings and admin-managed rules."
     },
+    "/tournamentProposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/TournamentProposal" },
+      "description": "Player tournament proposals pending mandatory admin approval."
+    },
     "/tournamentQrCodes/{tournamentId}": {
       "schema": { "$ref": "#/entities/TournamentQrCode" },
       "description": "Unique UPI QR code per tournament."
@@ -456,6 +510,10 @@
     "/matchRoomDetails/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRoomDetails" },
       "description": "Restricted room ID and password for participating players and admins."
+    },
+    "/matchNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/MatchNotification" },
+      "description": "Scheduled and sent match reminders and room notifications."
     },
     "/matchResults/{resultId}": {
       "schema": { "$ref": "#/entities/MatchResult" },
@@ -475,7 +533,7 @@
     },
     "/paymentSubmissions/{submissionId}": {
       "schema": { "$ref": "#/entities/PaymentSubmission" },
-      "description": "Manual QR/UPI payment submissions pending admin verification."
+      "description": "Manual QR/UPI payment submissions with OCR UTR comparison."
     },
     "/paymentScreenshots/{submissionId}": {
       "schema": { "$ref": "#/entities/PaymentScreenshot" },
@@ -495,7 +553,7 @@
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/Notification" },
-      "description": "Private user notifications."
+      "description": "Private user and admin notifications."
     },
     "/contactMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
