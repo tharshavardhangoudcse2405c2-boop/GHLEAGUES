@@ -10,7 +10,7 @@
         "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "phone": { "type": "string", "maxLength": 24 },
-        "role": { "type": "string", "enum": ["player", "admin"] },
+        "role": { "type": "string", "enum": ["player", "organizer", "super_admin", "admin"] },
         "freeFireUid": { "type": "string", "maxLength": 24 },
         "avatarUrl": { "type": "string", "maxLength": 500 },
         "teamId": { "type": "string", "maxLength": 128 },
@@ -468,16 +468,78 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "tournamentId", "tournamentName", "matchId", "matchNumber", "map", "matchDate", "notificationType", "title", "message", "scheduledAt", "deliveryStatus", "channelInApp", "channelEmailStatus", "channelPushStatus", "read", "createdAt"]
+    },
+    "OrganizerRecord": {
+      "title": "OrganizerRecord",
+      "description": "Super Admin-controlled allowlist granting or suspending tournament organizer permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByEmail": { "type": "string", "maxLength": 160 },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "status", "approvedBy", "approvedAt", "updatedAt"]
+    },
+    "OrganizerApplication": {
+      "title": "OrganizerApplication",
+      "description": "Player application requesting Tournament Organizer permissions.",
+      "type": "object",
+      "properties": {
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "gamingExperience": { "type": "string", "maxLength": 1000 },
+        "organizingExperience": { "type": "string", "maxLength": 1000 },
+        "reason": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected", "Suspended"] },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantUid", "fullName", "email", "phone", "gamingExperience", "organizingExperience", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "OrganizerLog": {
+      "title": "OrganizerLog",
+      "description": "Immutable organizer activity log readable by Super Admin.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "summary", "createdAt"]
     }
   },
   "firestore": {
     "/profiles/{userId}": {
       "schema": { "$ref": "#/entities/Profile" },
-      "description": "Player and admin profiles; email/phone read restricted to owner or admin."
+      "description": "Player, organizer, and super admin profiles; email/phone read restricted to owner or super admin."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Privileged admin allowlist documents."
+      "description": "Privileged super admin allowlist documents."
+    },
+    "/organizers/{userId}": {
+      "schema": { "$ref": "#/entities/OrganizerRecord" },
+      "description": "Super Admin-managed tournament organizer allowlist."
+    },
+    "/organizerApplications/{appId}": {
+      "schema": { "$ref": "#/entities/OrganizerApplication" },
+      "description": "Player applications to become a Tournament Organizer."
+    },
+    "/organizerLogs/{logId}": {
+      "schema": { "$ref": "#/entities/OrganizerLog" },
+      "description": "Immutable audit log of tournament organizer actions."
     },
     "/teams/{teamId}": {
       "schema": { "$ref": "#/entities/Team" },

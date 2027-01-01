@@ -27,7 +27,7 @@ const NAV_ITEMS = [
   { to: '/player/profile', label: 'My Profile', icon: UserCircle },
   { to: '/player/team', label: 'My Team', icon: Users },
   { to: '/player/tournaments', label: 'Join Tournament', icon: PlusCircle },
-  { to: '/player/create-tournament', label: 'Create Tournament', icon: PlusSquare },
+  { to: '/player/become-organizer', label: 'Become Organizer', icon: PlusSquare },
   { to: '/player/my-tournaments', label: 'My Tournaments', icon: Trophy },
   { to: '/player/matches', label: 'Match Schedule', icon: Calendar },
   { to: '/player/room-details', label: 'Room Details', icon: KeyRound },
@@ -43,7 +43,7 @@ const NAV_ITEMS = [
 
 export function PlayerLayout({ title, children }: { title: string; children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { profile, logout } = useAuth();
+  const { profile, isOrganizer, logout } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -104,6 +104,14 @@ export function PlayerLayout({ title, children }: { title: string; children: Rea
         </nav>
 
         <div className="p-3 border-t border-[#27272F] space-y-2">
+          {isOrganizer && (
+            <Link
+              to="/organizer/dashboard"
+              className="block px-3 py-2 rounded-lg bg-[#F5B82E]/10 border border-[#F5B82E]/30 text-xs font-semibold text-[#F5B82E] hover:bg-[#F5B82E]/20 transition-colors"
+            >
+              Organizer Portal →
+            </Link>
+          )}
           <Link
             to="/"
             className="block px-3 py-2 text-xs text-[#A1A1AA] hover:text-[#F5B82E] transition-colors"

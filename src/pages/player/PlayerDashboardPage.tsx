@@ -9,7 +9,7 @@ import { buildLeaderboard } from '../../lib/scoring';
 import type { MatchResult, Team, TournamentRegistration } from '../../lib/types';
 
 export function PlayerDashboardPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, isOrganizer } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
   const [regs, setRegs] = useState<TournamentRegistration[]>([]);
   const [results, setResults] = useState<MatchResult[]>([]);
@@ -131,6 +131,29 @@ export function PlayerDashboardPage() {
               <Users className="w-4 h-4 text-[#F5B82E]" /> Payment History & Receipts
             </Link>
           </div>
+        </div>
+
+        {/* Become a Tournament Organizer Section */}
+        <div className="bg-[#111114] border border-[#F5B82E]/25 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs text-[#F5B82E] font-semibold uppercase tracking-wider mb-1">
+              {isOrganizer ? 'Tournament Organizer Role Active' : 'Host Official Cups'}
+            </div>
+            <h3 className="font-display text-2xl font-bold text-[#F5F5F7]">
+              {isOrganizer ? 'OPEN ORGANIZER PORTAL' : 'BECOME A TOURNAMENT ORGANIZER'}
+            </h3>
+            <p className="text-xs text-[#A1A1AA] mt-1 max-w-xl">
+              {isOrganizer
+                ? 'Manage your approved tournaments, submit new proposals, schedule matches, and post updates from the dedicated Organizer Dashboard.'
+                : 'Apply for Tournament Organizer permissions to submit tournament proposals and host community events under Super Admin oversight.'}
+            </p>
+          </div>
+          <Link
+            to={isOrganizer ? '/organizer/dashboard' : '/player/become-organizer'}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#F5B82E] text-[#08080A] font-semibold text-sm rounded-lg hover:bg-[#E0A21B] whitespace-nowrap shrink-0"
+          >
+            {isOrganizer ? 'Organizer Dashboard' : 'Apply Now'} <ArrowRight className="w-4 h-4" />
+          </Link>
         </div>
       </div>
     </PlayerLayout>

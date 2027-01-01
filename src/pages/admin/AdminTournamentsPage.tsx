@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { useAuth } from '../../context/AuthContext';
@@ -493,7 +494,9 @@ export function AdminTournamentsPage({ startCreating = false }: { startCreating?
         numberOfMatches: p.numberOfMatches || 3,
         rules: p.rules || '',
         scoringRules: DEFAULT_SCORING_RULES,
-        qrEnabled: false,
+        qrEnabled: Boolean(p.qrImageDataUrl),
+        qrTitle: p.qrImageDataUrl ? (p.qrTitle || `${p.name} Official UPI`).slice(0, 120) : '',
+        qrUpiId: p.qrImageDataUrl ? (p.qrUpiId || '').slice(0, 120) : '',
         organizerId: p.organizerId,
         organizerName: p.organizerName,
         organizerType: 'player',
@@ -504,6 +507,21 @@ export function AdminTournamentsPage({ startCreating = false }: { startCreating?
         createdAt: now,
         updatedAt: now,
       });
+
+      if (p.qrImageDataUrl) {
+        await setDoc(doc(db, 'tournamentQrCodes', tourId), {
+          tournamentId: tourId,
+          enabled: true,
+          title: (p.qrTitle || `${p.name} Official UPI`).slice(0, 120),
+          upiId: (p.qrUpiId || '').slice(0, 120),
+          instructions: (p.qrInstructions || '').slice(0, 1000),
+          imageDataUrl: p.qrImageDataUrl,
+          fileName: (p.qrFileName || 'proposal-qr.png').slice(0, 100),
+          mimeType: p.qrImageDataUrl.startsWith('data:image/jpeg') ? 'image/jpeg' : p.qrImageDataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/png',
+          updatedBy: user.uid,
+          updatedAt: now,
+        });
+      }
 
       await updateDoc(doc(db, 'tournamentProposals', p.id), {
         approvalStatus: 'Approved',
@@ -517,7 +535,7 @@ export function AdminTournamentsPage({ startCreating = false }: { startCreating?
       await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
         recipientUid: p.organizerId,
         title: 'Tournament Proposal Approved!',
-        message: `Your tournament "${p.name}" has been approved and published on GH LEAGUES. Visit Create Tournament > My Organized Tournaments to view registrations.`,
+        message: `Your tournament "${p.name}" has been approved and published on GH LEAGUES. Open Organizer Portal > My Tournaments to manage details and match schedules.`,
         category: 'Tournament',
         read: false,
         createdAt: now,
@@ -526,10 +544,10 @@ export function AdminTournamentsPage({ startCreating = false }: { startCreating?
       await logAdminAction(
         'APPROVE_PROPOSAL',
         'tournamentProposal',
-        `Approved & published player tournament "${p.name}" (by ${p.organizerName})`,
+        `Approved & published organizer tournament "${p.name}" (by ${p.organizerName})${p.qrImageDataUrl ? ' with UPI QR code' : ''}`,
         p.id,
       );
-      setNotice(`Approved and published "${p.name}". You can now edit it to upload a UPI QR code if needed.`);
+      setNotice(`Approved and published "${p.name}"${p.qrImageDataUrl ? ' including submitted UPI QR code' : ''}.`);
       setApproveProposalTarget(null);
       await load();
     } catch (err) {
@@ -629,8 +647,16 @@ export function AdminTournamentsPage({ startCreating = false }: { startCreating?
                     : 'bg-[#111114] border border-[#27272F] text-[#A1A1AA] hover:text-[#F5F5F7]'
                 }`}
               >
-                Player Proposals ({pendingProposalsCount} pending)
+                Organizer Proposals ({pendingProposalsCount} pending)
               </button>
+              {viewTab === 'proposals' && (
+                <Link
+                  to="/admin/organizers"
+                  className="px-3.5 py-2 rounded-lg text-xs font-medium border border-[#F5B82E]/35 text-[#F5B82E] hover:bg-[#F5B82E]/10"
+                >
+                  Manage Organizers &amp; Ownership →
+                </Link>
+              )}
             </div>
           ) : (
             <div />

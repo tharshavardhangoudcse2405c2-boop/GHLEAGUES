@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { RequireAdmin, RequirePlayer } from './components/RouteGuards';
+import { RequireAdmin, RequireOrganizer, RequirePlayer } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { ContactPage } from './pages/ContactPage';
@@ -17,12 +17,16 @@ import { AdminCommsAndSettingsPage } from './pages/admin/AdminCommsAndSettingsPa
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminLeaderboardPage } from './pages/admin/AdminLeaderboardPage';
 import { AdminMatchesPage } from './pages/admin/AdminMatchesPage';
+import { AdminOrganizersPage } from './pages/admin/AdminOrganizersPage';
 import { AdminPaymentsAndPrizesPage } from './pages/admin/AdminPaymentsAndPrizesPage';
 import { AdminQrPaymentsPage } from './pages/admin/AdminQrPaymentsPage';
 import { AdminResultsPage } from './pages/admin/AdminResultsPage';
 import { AdminTeamsAndPlayersPage } from './pages/admin/AdminTeamsAndPlayersPage';
 import { AdminTournamentsPage } from './pages/admin/AdminTournamentsPage';
-import { PlayerCreateTournamentPage } from './pages/player/PlayerCreateTournamentPage';
+import { OrganizerCreateTournamentPage } from './pages/organizer/OrganizerCreateTournamentPage';
+import { OrganizerDashboardPage } from './pages/organizer/OrganizerDashboardPage';
+import { OrganizerManagePage } from './pages/organizer/OrganizerManagePage';
+import { PlayerBecomeOrganizerPage } from './pages/player/PlayerBecomeOrganizerPage';
 import { PlayerDashboardPage } from './pages/player/PlayerDashboardPage';
 import { PlayerJoinTournamentPage } from './pages/player/PlayerJoinTournamentPage';
 import { PlayerPaymentUploadPage } from './pages/player/PlayerPaymentUploadPage';
@@ -59,6 +63,7 @@ export default function App() {
             <Route path="/admin/tournaments/new" element={<RequireAdmin><AdminTournamentsPage startCreating /></RequireAdmin>} />
             <Route path="/admin/teams" element={<RequireAdmin><AdminTeamsAndPlayersPage tab="teams" /></RequireAdmin>} />
             <Route path="/admin/players" element={<RequireAdmin><AdminTeamsAndPlayersPage tab="players" /></RequireAdmin>} />
+            <Route path="/admin/organizers" element={<RequireAdmin><AdminOrganizersPage /></RequireAdmin>} />
             <Route path="/admin/registrations" element={<RequireAdmin><AdminTeamsAndPlayersPage tab="registrations" /></RequireAdmin>} />
             <Route path="/admin/matches" element={<RequireAdmin><AdminMatchesPage /></RequireAdmin>} />
             <Route path="/admin/results" element={<RequireAdmin><AdminResultsPage /></RequireAdmin>} />
@@ -72,13 +77,23 @@ export default function App() {
             <Route path="/admin/settings" element={<RequireAdmin><AdminCommsAndSettingsPage section="settings" /></RequireAdmin>} />
             <Route path="/admin/profile" element={<RequireAdmin><AdminCommsAndSettingsPage section="profile" /></RequireAdmin>} />
 
+            {/* Separate Tournament Organizer Portal */}
+            <Route path="/organizer" element={<Navigate to="/organizer/dashboard" replace />} />
+            <Route path="/organizer/dashboard" element={<RequireOrganizer><OrganizerDashboardPage /></RequireOrganizer>} />
+            <Route path="/organizer/create-tournament" element={<RequireOrganizer><OrganizerCreateTournamentPage /></RequireOrganizer>} />
+            <Route path="/organizer/tournaments" element={<RequireOrganizer><OrganizerManagePage section="tournaments" /></RequireOrganizer>} />
+            <Route path="/organizer/proposals" element={<RequireOrganizer><OrganizerManagePage section="proposals" /></RequireOrganizer>} />
+            <Route path="/organizer/matches" element={<RequireOrganizer><OrganizerManagePage section="matches" /></RequireOrganizer>} />
+            <Route path="/organizer/announcements" element={<RequireOrganizer><OrganizerManagePage section="announcements" /></RequireOrganizer>} />
+
             {/* Separate Player Portal */}
             <Route path="/player" element={<Navigate to="/player/dashboard" replace />} />
             <Route path="/player/dashboard" element={<RequirePlayer><PlayerDashboardPage /></RequirePlayer>} />
             <Route path="/player/profile" element={<RequirePlayer><PlayerProfilePage /></RequirePlayer>} />
             <Route path="/player/team" element={<RequirePlayer><PlayerTeamPage /></RequirePlayer>} />
             <Route path="/player/tournaments" element={<RequirePlayer><PlayerJoinTournamentPage /></RequirePlayer>} />
-            <Route path="/player/create-tournament" element={<RequirePlayer><PlayerCreateTournamentPage /></RequirePlayer>} />
+            <Route path="/player/become-organizer" element={<RequirePlayer><PlayerBecomeOrganizerPage /></RequirePlayer>} />
+            <Route path="/player/create-tournament" element={<Navigate to="/organizer/create-tournament" replace />} />
             <Route path="/player/my-tournaments" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="my-tournaments" /></RequirePlayer>} />
             <Route path="/player/matches" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="matches" /></RequirePlayer>} />
             <Route path="/player/room-details" element={<RequirePlayer><PlayerTournamentsAndMatchesPage section="room-details" /></RequirePlayer>} />

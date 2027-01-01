@@ -1,4 +1,5 @@
 import {
+  Award,
   BarChart3,
   Bell,
   Calculator,
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { to: '/admin/tournaments', label: 'Manage Tournaments', icon: Trophy },
   { to: '/admin/teams', label: 'Manage Teams', icon: Users },
   { to: '/admin/players', label: 'Manage Players', icon: UserCog },
+  { to: '/admin/organizers', label: 'Organizers & Apps', icon: Award },
   { to: '/admin/registrations', label: 'Team Registrations', icon: ClipboardList },
   { to: '/admin/matches', label: 'Match Management', icon: Swords },
   { to: '/admin/results', label: 'Results & Scoring', icon: Calculator },

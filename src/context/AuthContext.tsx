@@ -27,7 +27,9 @@ import {
   handleFirestoreError,
   testConnection,
 } from '../lib/firebase';
-import type { Profile } from '../lib/types';
+import type { OrganizerRecord, OrganizerStatus, Profile } from '../lib/types';
+
+export type VerifiedRole = 'super_admin' | 'organizer' | 'player';
 
 interface RegisterPayload {
   fullName: string;
@@ -43,13 +45,25 @@ interface AuthContextValue {
   profile: Profile | null;
   authReady: boolean;
   isAdmin: boolean;
-  signInWithGoogle: (expectedRole?: 'player' | 'admin') => Promise<{ profile: Profile; isAdmin: boolean }>;
-  signInWithEmail: (email: string, password: string) => Promise<{ profile: Profile; isAdmin: boolean }>;
+  isOrganizer: boolean;
+  organizerStatus: OrganizerStatus | null;
+  role: VerifiedRole;
+  signInWithGoogle: (
+    expectedRole?: 'player' | 'admin',
+  ) => Promise<{ profile: Profile; isAdmin: boolean; isOrganizer: boolean; role: VerifiedRole }>;
+  signInWithEmail: (
+    email: string,
+    password: string,
+  ) => Promise<{ profile: Profile; isAdmin: boolean; isOrganizer: boolean; role: VerifiedRole }>;
   registerPlayer: (payload: RegisterPayload) => Promise<Profile>;
   resetPassword: (email: string) => Promise<void>;
   changePassword: (newPassword: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
-  updateOwnProfile: (patch: Partial<Pick<Profile, 'fullName' | 'username' | 'phone' | 'freeFireUid' | 'avatarUrl' | 'teamId'>>) => Promise<void>;
+  updateOwnProfile: (
+    patch: Partial<
+      Pick<Profile, 'fullName' | 'username' | 'phone' | 'freeFireUid' | 'avatarUrl' | 'teamId'>
+    >,
+  ) => Promise<void>;
   logout: () => Promise<void>;
   getIdToken: () => Promise<string | null>;
 }
@@ -61,7 +75,11 @@ function friendlyAuthError(err: unknown): string {
   if (code === 'auth/operation-not-allowed') {
     return 'Email/Password sign-in is not enabled yet in Firebase Console. Use Continue with Google, or enable Email/Password under Authentication → Sign-in method in Firebase Console.';
   }
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
     return 'Invalid email or password. Please check your credentials and try again.';
   }
   if (code === 'auth/email-already-in-use') {
@@ -95,15 +113,44 @@ async function checkIsAdminUser(firebaseUser: User): Promise<boolean> {
   }
 }
 
+async function checkOrganizerRecord(firebaseUser: User): Promise<OrganizerStatus | null> {
+  try {
+    const orgSnap = await getDoc(doc(db, 'organizers', firebaseUser.uid));
+    if (!orgSnap.exists()) return null;
+    const data = orgSnap.data() as OrganizerRecord;
+    return data.status || null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveRole(adminFlag: boolean, orgStatus: OrganizerStatus | null): VerifiedRole {
+  if (adminFlag) return 'super_admin';
+  if (orgStatus === 'active') return 'organizer';
+  return 'player';
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [organizerStatus, setOrganizerStatus] = useState<OrganizerStatus | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
+  const isOrganizer = organizerStatus === 'active';
+  const role: VerifiedRole = resolveRole(isAdmin, organizerStatus);
+
   const loadOrCreateProfile = useCallback(
-    async (firebaseUser: User, extra?: Partial<RegisterPayload>): Promise<{ profile: Profile; isAdmin: boolean }> => {
-      const adminFlag = await checkIsAdminUser(firebaseUser);
+    async (
+      firebaseUser: User,
+      extra?: Partial<RegisterPayload>,
+    ): Promise<{ profile: Profile; isAdmin: boolean; isOrganizer: boolean; role: VerifiedRole }> => {
+      const [adminFlag, orgStatus] = await Promise.all([
+        checkIsAdminUser(firebaseUser),
+        checkOrganizerRecord(firebaseUser),
+      ]);
+      const orgFlag = orgStatus === 'active';
+      const verifiedRole = resolveRole(adminFlag, orgStatus);
       const profileRef = doc(db, 'profiles', firebaseUser.uid);
 
       try {
@@ -112,30 +159,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const existing = snap.data() as Profile;
           setProfile(existing);
           setIsAdmin(adminFlag);
-          return { profile: existing, isAdmin: adminFlag };
+          setOrganizerStatus(orgStatus);
+          return { profile: existing, isAdmin: adminFlag, isOrganizer: orgFlag, role: verifiedRole };
         }
       } catch (error) {
-        // Proceed to creation only if document doesn't exist yet
         console.warn('Profile read warning:', error);
       }
 
       const now = new Date().toISOString();
-      const derivedUsername = (
-        extra?.username ||
-        firebaseUser.displayName?.replace(/\s+/g, '_').toLowerCase() ||
-        firebaseUser.email?.split('@')[0] ||
-        'player'
-      )
-        .replace(/[^a-zA-Z0-9_\-]/g, '')
-        .slice(0, 32) || 'player';
+      const derivedUsername =
+        (
+          extra?.username ||
+          firebaseUser.displayName?.replace(/\s+/g, '_').toLowerCase() ||
+          firebaseUser.email?.split('@')[0] ||
+          'player'
+        )
+          .replace(/[^a-zA-Z0-9_\-]/g, '')
+          .slice(0, 32) || 'player';
 
+      // Every newly registered account automatically receives the 'player' role unless verified Super Admin.
       const newProfile: Profile = {
         uid: firebaseUser.uid,
         username: derivedUsername.length >= 2 ? derivedUsername : `p_${derivedUsername}`,
         fullName: (extra?.fullName || firebaseUser.displayName || derivedUsername).slice(0, 80),
         email: (firebaseUser.email || '').slice(0, 160),
         phone: (extra?.phone || '').slice(0, 24),
-        role: adminFlag ? 'admin' : 'player',
+        role: adminFlag ? 'super_admin' : 'player',
         freeFireUid: (extra?.freeFireUid || '').slice(0, 24),
         avatarUrl: (firebaseUser.photoURL || '').slice(0, 500),
         totalKills: 0,
@@ -154,7 +203,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setProfile(newProfile);
       setIsAdmin(adminFlag);
-      return { profile: newProfile, isAdmin: adminFlag };
+      setOrganizerStatus(orgStatus);
+      return { profile: newProfile, isAdmin: adminFlag, isOrganizer: orgFlag, role: verifiedRole };
     },
     [],
   );
@@ -165,8 +215,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(firebaseUser);
       if (firebaseUser) {
         try {
-          const adminFlag = await checkIsAdminUser(firebaseUser);
+          const [adminFlag, orgStatus] = await Promise.all([
+            checkIsAdminUser(firebaseUser),
+            checkOrganizerRecord(firebaseUser),
+          ]);
           setIsAdmin(adminFlag);
+          setOrganizerStatus(orgStatus);
           const snap = await getDoc(doc(db, 'profiles', firebaseUser.uid));
           if (snap.exists()) {
             setProfile(snap.data() as Profile);
@@ -179,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else {
         setProfile(null);
         setIsAdmin(false);
+        setOrganizerStatus(null);
       }
       setAuthReady(true);
     });
@@ -197,7 +252,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
           setProfile(null);
           setIsAdmin(false);
-          throw new Error('Access denied. This Google account is not authorized as a GH LEAGUES administrator.');
+          setOrganizerStatus(null);
+          throw new Error(
+            'Access denied. This Google account is not authorized as a GH LEAGUES Super Admin.',
+          );
         }
         return loaded;
       } catch (err) {
@@ -223,7 +281,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const registerPlayer = useCallback(
     async (payload: RegisterPayload) => {
       try {
-        const cred = await createUserWithEmailAndPassword(auth, payload.email.trim(), payload.password);
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          payload.email.trim(),
+          payload.password,
+        );
         await updateProfile(cred.user, { displayName: payload.fullName.trim() });
         const loaded = await loadOrCreateProfile(cred.user, payload);
         return loaded.profile;
@@ -253,9 +315,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!auth.currentUser) return;
-    const snap = await getDoc(doc(db, 'profiles', auth.currentUser.uid));
+    const [snap, adminFlag, orgStatus] = await Promise.all([
+      getDoc(doc(db, 'profiles', auth.currentUser.uid)),
+      checkIsAdminUser(auth.currentUser),
+      checkOrganizerRecord(auth.currentUser),
+    ]);
     if (snap.exists()) setProfile(snap.data() as Profile);
-    setIsAdmin(await checkIsAdminUser(auth.currentUser));
+    setIsAdmin(adminFlag);
+    setOrganizerStatus(orgStatus);
   }, []);
 
   const updateOwnProfile = useCallback(
@@ -272,7 +339,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (patch.fullName !== undefined) cleaned.fullName = patch.fullName.trim().slice(0, 80);
       if (patch.username !== undefined) cleaned.username = patch.username.trim().slice(0, 40);
       if (patch.phone !== undefined) cleaned.phone = patch.phone.trim().slice(0, 24);
-      if (patch.freeFireUid !== undefined) cleaned.freeFireUid = patch.freeFireUid.trim().slice(0, 24);
+      if (patch.freeFireUid !== undefined)
+        cleaned.freeFireUid = patch.freeFireUid.trim().slice(0, 24);
       if (patch.avatarUrl !== undefined) cleaned.avatarUrl = patch.avatarUrl.trim().slice(0, 500);
       if (patch.teamId !== undefined) cleaned.teamId = patch.teamId.trim().slice(0, 128);
 
@@ -291,6 +359,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setProfile(null);
     setIsAdmin(false);
+    setOrganizerStatus(null);
   }, []);
 
   const getIdToken = useCallback(async () => {
@@ -305,6 +374,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         authReady,
         isAdmin,
+        isOrganizer,
+        organizerStatus,
+        role,
         signInWithGoogle,
         signInWithEmail,
         registerPlayer,

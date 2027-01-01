@@ -5,7 +5,7 @@ import { BrandMark } from '../components/BrandMark';
 import { useAuth } from '../context/AuthContext';
 
 export function PlayerLoginPage() {
-  const { user, authReady, signInWithEmail, signInWithGoogle, resetPassword } = useAuth();
+  const { user, role, authReady, signInWithEmail, signInWithGoogle, resetPassword } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -14,8 +14,11 @@ export function PlayerLoginPage() {
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const dashboardForRole = (r: 'super_admin' | 'organizer' | 'player') =>
+    r === 'super_admin' ? '/admin/dashboard' : r === 'organizer' ? '/organizer/dashboard' : '/player/dashboard';
+
   if (authReady && user) {
-    return <Navigate to="/player/dashboard" replace />;
+    return <Navigate to={dashboardForRole(role)} replace />;
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -24,8 +27,8 @@ export function PlayerLoginPage() {
     setInfo('');
     setLoading(true);
     try {
-      await signInWithEmail(email, password);
-      navigate('/player/dashboard');
+      const res = await signInWithEmail(email, password);
+      navigate(dashboardForRole(res.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.');
     } finally {
@@ -38,8 +41,8 @@ export function PlayerLoginPage() {
     setInfo('');
     setLoading(true);
     try {
-      await signInWithGoogle('player');
-      navigate('/player/dashboard');
+      const res = await signInWithGoogle('player');
+      navigate(dashboardForRole(res.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {

@@ -1,4 +1,8 @@
-export type UserRole = 'player' | 'admin';
+export type UserRole = 'player' | 'organizer' | 'super_admin' | 'admin';
+
+export type OrganizerStatus = 'active' | 'suspended' | 'revoked';
+
+export type OrganizerApplicationStatus = 'Pending' | 'Approved' | 'Rejected' | 'Suspended';
 
 export type FreeFireMap = 'Bermuda' | 'Purgatory' | 'Kalahari' | 'Alpine' | 'NeXTerra';
 
@@ -194,6 +198,49 @@ export interface Tournament {
   updatedAt?: string;
 }
 
+export interface OrganizerRecord {
+  uid: string;
+  email: string;
+  fullName: string;
+  status: OrganizerStatus;
+  approvedBy: string;
+  approvedByEmail?: string;
+  approvedAt: string;
+  reason?: string;
+  updatedAt: string;
+}
+
+export interface OrganizerApplication {
+  id: string;
+  applicantUid: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  gamingExperience: string;
+  organizingExperience: string;
+  reason: string;
+  status: OrganizerApplicationStatus;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedByEmail?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrganizerLog {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  actorName?: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  tournamentId?: string;
+  summary: string;
+  createdAt: string;
+}
+
 export interface TournamentProposal {
   id: string;
   name: string;
@@ -203,6 +250,7 @@ export interface TournamentProposal {
   maps: FreeFireMap[];
   tournamentDate: string;
   matchTime?: string;
+  matchSchedule?: string;
   registrationOpenDate?: string;
   registrationCloseDate?: string;
   entryFee: number;
@@ -211,6 +259,11 @@ export interface TournamentProposal {
   minTeams: number;
   numberOfMatches: number;
   rules?: string;
+  qrTitle?: string;
+  qrUpiId?: string;
+  qrInstructions?: string;
+  qrImageDataUrl?: string;
+  qrFileName?: string;
   contactInfo?: string;
   organizerId: string;
   organizerName: string;

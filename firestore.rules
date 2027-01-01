@@ -46,10 +46,20 @@ service cloud.firestore {
       );
     }
 
+    function isOrganizer() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/organizers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organizers/$(request.auth.uid)).data.status == 'active';
+    }
+
     function isOrganizerOf(tournamentId) {
-      return isSignedIn() && isValidId(tournamentId) &&
+      return (isOrganizer() || isAdmin()) && isValidId(tournamentId) &&
         exists(/databases/$(database)/documents/tournaments/$(tournamentId)) &&
-        get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.organizerId == request.auth.uid;
+        get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.organizerId == request.auth.uid &&
+        (
+          !('approvalStatus' in get(/databases/$(database)/documents/tournaments/$(tournamentId)).data) ||
+          get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.approvalStatus == 'Approved'
+        );
     }
 
     function isValidProfile(data) {
@@ -63,7 +73,7 @@ service cloud.firestore {
         data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
-        data.role in ['player', 'admin'] &&
+        data.role in ['player', 'organizer', 'super_admin', 'admin'] &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         isOptString(data, 'phone', 24) &&
         isOptString(data, 'freeFireUid', 24) &&
@@ -83,6 +93,63 @@ service cloud.firestore {
         data.uid is string && isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidOrganizerRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'status', 'approvedBy', 'approvedAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'status', 'approvedBy',
+          'approvedByEmail', 'approvedAt', 'reason', 'updatedAt'
+        ]) &&
+        data.uid is string && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+        data.status in ['active', 'suspended', 'revoked'] &&
+        data.approvedBy is string && isValidId(data.approvedBy) &&
+        data.approvedAt is string && data.approvedAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40 &&
+        isOptString(data, 'approvedByEmail', 160) &&
+        isOptString(data, 'reason', 500);
+    }
+
+    function isValidOrganizerApplication(data) {
+      return data.keys().hasAll([
+        'applicantUid', 'fullName', 'email', 'phone', 'gamingExperience',
+        'organizingExperience', 'reason', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'applicantUid', 'fullName', 'email', 'phone', 'gamingExperience',
+          'organizingExperience', 'reason', 'status', 'rejectionReason',
+          'reviewedBy', 'reviewedByEmail', 'reviewedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.applicantUid is string && isValidId(data.applicantUid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 24 &&
+        data.gamingExperience is string && data.gamingExperience.size() >= 5 && data.gamingExperience.size() <= 1000 &&
+        data.organizingExperience is string && data.organizingExperience.size() >= 3 && data.organizingExperience.size() <= 1000 &&
+        data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 1200 &&
+        data.status in ['Pending', 'Approved', 'Rejected', 'Suspended'] &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40 &&
+        isOptString(data, 'rejectionReason', 500) &&
+        isOptString(data, 'reviewedBy', 128) &&
+        isOptString(data, 'reviewedByEmail', 160) &&
+        isOptString(data, 'reviewedAt', 40);
+    }
+
+    function isValidOrganizerLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'actorName', 'action', 'targetType', 'targetId', 'tournamentId', 'summary', 'createdAt']) &&
+        data.actorUid is string && isValidId(data.actorUid) &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        data.action is string && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() <= 60 &&
+        data.summary is string && data.summary.size() <= 400 &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'actorName', 80) &&
+        isOptString(data, 'targetId', 128) &&
+        isOptString(data, 'tournamentId', 128);
     }
 
     function isValidTeam(data) {
@@ -182,9 +249,10 @@ service cloud.firestore {
       ]) &&
         data.keys().hasOnly([
           'name', 'bannerUrl', 'description', 'gameMode', 'maps',
-          'tournamentDate', 'matchTime', 'registrationOpenDate', 'registrationCloseDate',
+          'tournamentDate', 'matchTime', 'matchSchedule', 'registrationOpenDate', 'registrationCloseDate',
           'entryFee', 'prizePool', 'maxTeams', 'minTeams', 'numberOfMatches',
-          'rules', 'contactInfo', 'organizerId', 'organizerName', 'organizerEmail',
+          'rules', 'qrTitle', 'qrUpiId', 'qrInstructions', 'qrImageDataUrl', 'qrFileName',
+          'contactInfo', 'organizerId', 'organizerName', 'organizerEmail',
           'approvalStatus', 'rejectionReason', 'publishedTournamentId',
           'reviewedBy', 'reviewedByEmail', 'reviewedAt', 'createdAt', 'updatedAt'
         ]) &&
@@ -202,12 +270,18 @@ service cloud.firestore {
         data.approvalStatus in ['Pending Admin Approval', 'Approved', 'Rejected'] &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         data.updatedAt is string && data.updatedAt.size() <= 40 &&
-        isOptString(data, 'bannerUrl', 950000) &&
+        isOptString(data, 'bannerUrl', 500000) &&
         isOptString(data, 'description', 2000) &&
         isOptString(data, 'matchTime', 40) &&
+        isOptString(data, 'matchSchedule', 1500) &&
         isOptString(data, 'registrationOpenDate', 40) &&
         isOptString(data, 'registrationCloseDate', 40) &&
         isOptString(data, 'rules', 4000) &&
+        isOptString(data, 'qrTitle', 120) &&
+        isOptString(data, 'qrUpiId', 120) &&
+        isOptString(data, 'qrInstructions', 1000) &&
+        isOptString(data, 'qrImageDataUrl', 500000) &&
+        isOptString(data, 'qrFileName', 100) &&
         isOptString(data, 'contactInfo', 200) &&
         isOptString(data, 'organizerEmail', 160) &&
         isOptString(data, 'rejectionReason', 500) &&
@@ -631,7 +705,7 @@ service cloud.firestore {
         isOptString(data, 'targetId', 128);
     }
 
-    // 1. Profiles (PII restricted to owner or admin)
+    // 1. Profiles (PII restricted to owner or super admin)
     match /profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -641,7 +715,7 @@ service cloud.firestore {
         (!( 'suspended' in incoming() ) || incoming().suspended == false) &&
         (
           incoming().role == 'player' ||
-          (incoming().role == 'admin' && isAdmin())
+          (incoming().role in ['super_admin', 'admin'] && isAdmin())
         );
       allow update: if isSignedIn() && isValidId(userId) && isValidProfile(incoming()) && (
         isAdmin() ||
@@ -658,13 +732,45 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // 2. Admins allowlist (never writable by regular players)
+    // 2. Super Admins allowlist (never writable by regular players or organizers)
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming());
       allow update: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming());
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2b. Tournament Organizers allowlist (ONLY Super Admin can grant, suspend, or revoke)
+    match /organizers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidOrganizerRecord(incoming());
+      allow update: if isAdmin() && isValidId(userId) && isValidOrganizerRecord(incoming());
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2c. Organizer Applications (players apply as Pending; Super Admin approves/rejects/suspends)
+    match /organizerApplications/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (isAdmin() || existing().applicantUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.applicantUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(appId) && isValidOrganizerApplication(incoming()) &&
+        incoming().applicantUid == request.auth.uid &&
+        incoming().status == 'Pending';
+      allow update: if isAdmin() && isValidId(appId) && isValidOrganizerApplication(incoming());
+      allow delete: if isSignedIn() && isValidId(appId) && (
+        isAdmin() || (existing().applicantUid == request.auth.uid && existing().status == 'Pending')
+      );
+    }
+
+    // 2d. Immutable Organizer Activity Logs (organizers append own actions; Super Admin reads)
+    match /organizerLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if (isOrganizer() || isAdmin()) && isValidId(logId) && isValidOrganizerLog(incoming()) &&
+        incoming().actorUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
     }
 
     // 3. Teams (public leaderboard/team showcase; captain or admin can modify)
@@ -719,13 +825,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(inviteId) && (isAdmin() || existing().captainUid == request.auth.uid);
     }
 
-    // 5. Tournaments (public read for published/legacy tournaments; admin write; organizer limited updates)
+    // 5. Tournaments (public read for published/legacy tournaments; admin full write; active organizer limited updates on own approved tournaments)
     match /tournaments/{tournamentId} {
       allow get: if isValidId(tournamentId) && (
         isAdmin() ||
         !( 'publicationStatus' in existing() ) ||
         existing().publicationStatus == 'Published' ||
-        (isSignedIn() && existing().organizerId == request.auth.uid)
+        (isOrganizer() && existing().organizerId == request.auth.uid)
       );
       allow list: if true;
       allow create: if isAdmin() && isValidId(tournamentId) && isValidTournament(incoming()) &&
@@ -733,32 +839,39 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(tournamentId) && isValidTournament(incoming()) && (
         isAdmin() ||
         (
+          isOrganizer() &&
           existing().organizerId == request.auth.uid &&
           existing().approvalStatus == 'Approved' &&
           incoming().organizerId == existing().organizerId &&
           incoming().createdBy == existing().createdBy &&
           incoming().createdAt == existing().createdAt &&
-          incoming().entryFee == existing().entryFee &&
           incoming().approvalStatus == existing().approvalStatus &&
           incoming().publicationStatus == existing().publicationStatus &&
+          incoming().scoringRules == existing().scoringRules &&
+          incoming().status == existing().status &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'description', 'rules', 'contactInfo', 'matchTime', 'updatedAt'
+            'name', 'description', 'bannerUrl', 'gameMode', 'maps',
+            'registrationOpenDate', 'registrationCloseDate', 'tournamentDate',
+            'matchTime', 'entryFee', 'prizePool', 'maxTeams', 'minTeams',
+            'numberOfMatches', 'rules', 'contactInfo',
+            'qrEnabled', 'qrTitle', 'qrUpiId', 'updatedAt'
           ])
         )
       );
       allow delete: if isAdmin() && isValidId(tournamentId);
     }
 
-    // 5b. Player Tournament Proposals (private until approved by Admin)
+    // 5b. Organizer Tournament Proposals (only active organizers or admins can create; private until approved by Super Admin)
     match /tournamentProposals/{proposalId} {
       allow get: if isSignedIn() && isValidId(proposalId) && (isAdmin() || existing().organizerId == request.auth.uid);
       allow list: if isSignedIn() && (isAdmin() || resource.data.organizerId == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(proposalId) && isValidTournamentProposal(incoming()) &&
+      allow create: if (isOrganizer() || isAdmin()) && isValidId(proposalId) && isValidTournamentProposal(incoming()) &&
         incoming().organizerId == request.auth.uid &&
         incoming().approvalStatus == 'Pending Admin Approval';
       allow update: if isSignedIn() && isValidId(proposalId) && isValidTournamentProposal(incoming()) && (
         isAdmin() ||
         (
+          isOrganizer() &&
           existing().organizerId == request.auth.uid &&
           existing().approvalStatus == 'Pending Admin Approval' &&
           incoming().approvalStatus == 'Pending Admin Approval' &&
@@ -819,23 +932,38 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(regId);
     }
 
-    // 6b. Unique Tournament QR Codes
+    // 6b. Unique Tournament QR Codes (admin or active organizer of own approved tournament)
     match /tournamentQrCodes/{tournamentId} {
-      allow get: if isValidId(tournamentId) && (existing().enabled == true || isAdmin());
+      allow get: if isValidId(tournamentId) && (existing().enabled == true || isAdmin() || isOrganizerOf(tournamentId));
       allow list: if resource.data.enabled == true || isAdmin();
-      allow create: if isAdmin() && isValidId(tournamentId) && isValidQrCode(incoming()) &&
-        incoming().updatedBy == request.auth.uid;
-      allow update: if isAdmin() && isValidId(tournamentId) && isValidQrCode(incoming()) &&
-        incoming().updatedBy == request.auth.uid;
+      allow create: if isValidId(tournamentId) && isValidQrCode(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        (isAdmin() || isOrganizerOf(tournamentId));
+      allow update: if isValidId(tournamentId) && isValidQrCode(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        (isAdmin() || isOrganizerOf(tournamentId));
       allow delete: if isAdmin() && isValidId(tournamentId);
     }
 
-    // 7. Matches (public schedule; room credentials isolated)
+    // 7. Matches (public schedule; admin full write; active organizer can schedule matches for own approved tournament, NOT publish rooms)
     match /matches/{matchId} {
       allow get: if isValidId(matchId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(matchId) && isValidMatch(incoming());
-      allow update: if isAdmin() && isValidId(matchId) && isValidMatch(incoming());
+      allow create: if isValidId(matchId) && isValidMatch(incoming()) && (
+        isAdmin() ||
+        (isOrganizerOf(incoming().tournamentId) && incoming().roomPublished == false && incoming().status == 'Upcoming')
+      );
+      allow update: if isValidId(matchId) && isValidMatch(incoming()) && (
+        isAdmin() ||
+        (
+          isOrganizerOf(existing().tournamentId) &&
+          incoming().tournamentId == existing().tournamentId &&
+          incoming().roomPublished == existing().roomPublished &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'matchNumber', 'map', 'matchDate', 'matchTime', 'updatedAt'
+          ])
+        )
+      );
       allow delete: if isAdmin() && isValidId(matchId);
     }
 
@@ -1001,7 +1129,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(prizeId);
     }
 
-    // 12. Announcements (public read; admin or approved tournament organizer write)
+    // 12. Announcements (public read; super admin or approved tournament organizer scoped write)
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId);
       allow list: if true;
@@ -1011,8 +1139,20 @@ service cloud.firestore {
           isAdmin() ||
           ('tournamentId' in incoming() && isOrganizerOf(incoming().tournamentId))
         );
-      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming());
-      allow delete: if isAdmin() && isValidId(announcementId);
+      allow update: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming()) && (
+        isAdmin() ||
+        (
+          existing().createdBy == request.auth.uid &&
+          'tournamentId' in existing() &&
+          isOrganizerOf(existing().tournamentId) &&
+          incoming().tournamentId == existing().tournamentId &&
+          incoming().createdBy == existing().createdBy
+        )
+      );
+      allow delete: if isSignedIn() && isValidId(announcementId) && (
+        isAdmin() ||
+        (existing().createdBy == request.auth.uid && 'tournamentId' in existing() && isOrganizerOf(existing().tournamentId))
+      );
     }
 
     // 13. Notifications (private per recipient or admin; players may send admin alerts)
