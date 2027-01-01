@@ -1,0 +1,6 @@
+{
+  "name": "GH LEAGUES",
+  "description": "Free Fire esports tournament management platform with live leaderboards, automatic match scoring, separate Admin and Player portals, and manual UPI QR payments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

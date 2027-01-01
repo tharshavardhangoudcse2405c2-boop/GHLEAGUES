@@ -1,0 +1,513 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Registered user profile for players and administrators. PII fields (email, phone) restricted to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "freeFireUid": { "type": "string", "maxLength": 24 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "totalKills": { "type": "number" },
+        "totalBooyahs": { "type": "number" },
+        "totalMatches": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "fullName", "email", "role", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server/admin-controlled allowlist document granting administrator privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Registered Free Fire esports squad managed by a team captain.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "teamCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "tag": { "type": "string", "maxLength": 10 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "captainUid": { "type": "string", "maxLength": 128 },
+        "captainName": { "type": "string", "maxLength": 80 },
+        "captainEmail": { "type": "string", "maxLength": 160 },
+        "captainPhone": { "type": "string", "maxLength": 24 },
+        "roster": { "type": "array", "description": "Up to 5 squad members (4 players + optional substitute)" },
+        "memberUids": { "type": "array", "description": "Bounded list of up to 5 linked auth UIDs" },
+        "matchesPlayed": { "type": "number" },
+        "booyahs": { "type": "number" },
+        "totalKills": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamCode", "name", "captainUid", "captainName", "roster", "createdAt"]
+    },
+    "TeamInvitation": {
+      "title": "TeamInvitation",
+      "description": "Invitation sent by a squad captain to a player.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "captainUid": { "type": "string", "maxLength": 128 },
+        "inviteeEmail": { "type": "string", "maxLength": 160 },
+        "inviteeUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "teamName", "captainUid", "inviteeEmail", "status", "createdAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Official GH LEAGUES Free Fire tournament configuration and scoring rules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "gameMode": { "type": "string", "enum": ["Squad", "Duo", "Solo", "Clash Squad"] },
+        "maps": { "type": "array" },
+        "status": { "type": "string", "enum": ["Upcoming", "Registration Open", "Registration Closed", "Live", "Completed", "Cancelled"] },
+        "registrationOpenDate": { "type": "string", "maxLength": 40 },
+        "registrationCloseDate": { "type": "string", "maxLength": 40 },
+        "tournamentDate": { "type": "string", "maxLength": 40 },
+        "matchTime": { "type": "string", "maxLength": 40 },
+        "entryFee": { "type": "number" },
+        "prizePool": { "type": "number" },
+        "prizeBreakdown": { "type": "array" },
+        "maxTeams": { "type": "number" },
+        "minTeams": { "type": "number" },
+        "registeredCount": { "type": "number" },
+        "numberOfMatches": { "type": "number" },
+        "rules": { "type": "string", "maxLength": 4000 },
+        "scoringRules": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "status", "entryFee", "prizePool", "maxTeams", "tournamentDate", "scoringRules", "createdBy", "createdAt"]
+    },
+    "TournamentRegistration": {
+      "title": "TournamentRegistration",
+      "description": "Team registration for a tournament with approval and payment tracking.",
+      "type": "object",
+      "properties": {
+        "registrationCode": { "type": "string", "maxLength": 32 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "captainUid": { "type": "string", "maxLength": 128 },
+        "entryFee": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["qr", "free"] },
+        "paymentStatus": { "type": "string", "enum": ["Pending", "Pending Verification", "Successful", "Approved", "Failed", "Rejected", "Resubmission Required", "Refunded"] },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "approvalStatus": { "type": "string", "enum": ["Pending", "Confirmed", "Approved", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["registrationCode", "tournamentId", "tournamentName", "teamId", "teamName", "captainUid", "entryFee", "paymentStatus", "approvalStatus", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Scheduled Free Fire match inside a tournament (public fields only; room credentials isolated).",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "matchNumber": { "type": "number" },
+        "map": { "type": "string", "enum": ["Bermuda", "Purgatory", "Kalahari", "Alpine", "NeXTerra"] },
+        "matchDate": { "type": "string", "maxLength": 40 },
+        "matchTime": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Upcoming", "Room Details Published", "Live", "Completed", "Results Published"] },
+        "roomPublished": { "type": "boolean" },
+        "participatingTeamIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "tournamentName", "matchNumber", "map", "matchDate", "status", "roomPublished", "createdAt"]
+    },
+    "MatchRoomDetails": {
+      "title": "MatchRoomDetails",
+      "description": "Private Free Fire custom room ID and password accessible only to admins and registered squad captains.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "maxLength": 128 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 40 },
+        "roomPassword": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "published": { "type": "boolean" },
+        "participantUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "tournamentId", "roomId", "roomPassword", "published", "updatedAt"]
+    },
+    "MatchResult": {
+      "title": "MatchResult",
+      "description": "Official per-team match result with automatic Free Fire point calculation.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "map": { "type": "string", "maxLength": 40 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "teamLogoUrl": { "type": "string", "maxLength": 500 },
+        "placement": { "type": "number" },
+        "kills": { "type": "number" },
+        "booyah": { "type": "boolean" },
+        "placementPoints": { "type": "number" },
+        "killPoints": { "type": "number" },
+        "booyahPoints": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "enteredBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "matchNumber", "teamId", "teamName", "placement", "kills", "booyah", "placementPoints", "killPoints", "booyahPoints", "totalPoints", "status", "enteredBy", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Private manual UPI QR payment record verified by administrators.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "registrationId": { "type": "string", "maxLength": 128 },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "payerUid": { "type": "string", "maxLength": 128 },
+        "payerName": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "method": { "type": "string", "maxLength": 40 },
+        "channel": { "type": "string", "enum": ["qr", "free"] },
+        "utrNumber": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Pending", "Pending Verification", "Successful", "Approved", "Failed", "Rejected", "Resubmission Required", "Refunded"] },
+        "verified": { "type": "boolean" },
+        "refundId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "tournamentId", "tournamentName", "teamId", "teamName", "payerUid", "amount", "status", "createdAt"]
+    },
+    "Prize": {
+      "title": "Prize",
+      "description": "Tournament prize payout record published by administrators.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "tournamentDate": { "type": "string", "maxLength": 40 },
+        "rank": { "type": "number" },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "teamLogoUrl": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Paid", "Failed"] },
+        "payoutReference": { "type": "string", "maxLength": 128 },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "tournamentName", "rank", "teamId", "teamName", "amount", "status", "published", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Public tournament announcement published by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["Tournament", "Schedule", "Results", "Winners", "Prize", "General"] },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "createdBy", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Private in-app notification for a specific user.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "read", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact or player support inquiry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "Resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Global platform configuration and default scoring rules.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 60 },
+        "tagline": { "type": "string", "maxLength": 140 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "whatsappLink": { "type": "string", "maxLength": 300 },
+        "discordLink": { "type": "string", "maxLength": 300 },
+        "instagramLink": { "type": "string", "maxLength": 300 },
+        "youtubeLink": { "type": "string", "maxLength": 300 },
+        "defaultScoring": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "tagline", "defaultScoring", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "summary", "createdAt"]
+    },
+    "TournamentQrCode": {
+      "title": "TournamentQrCode",
+      "description": "Unique UPI QR code configuration attached to a specific tournament.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 120 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "instructions": { "type": "string", "maxLength": 1000 },
+        "imageDataUrl": { "type": "string", "maxLength": 950000 },
+        "fileName": { "type": "string", "maxLength": 100 },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "enabled", "title", "imageDataUrl", "updatedBy", "updatedAt"]
+    },
+    "PaymentSubmission": {
+      "title": "PaymentSubmission",
+      "description": "Manual QR/UPI payment submission waiting for admin verification.",
+      "type": "object",
+      "properties": {
+        "submissionCode": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "playerName": { "type": "string", "maxLength": 80 },
+        "playerEmail": { "type": "string", "maxLength": 160 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "registrationId": { "type": "string", "maxLength": 128 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "utrNumber": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string", "maxLength": 40 },
+        "paymentTime": { "type": "string", "maxLength": 40 },
+        "screenshotFileName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Pending Verification", "Approved", "Rejected", "Resubmission Required"] },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "resubmissionNote": { "type": "string", "maxLength": 500 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedByEmail": { "type": "string", "maxLength": 160 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionCode", "userId", "playerName", "teamId", "teamName", "tournamentId", "tournamentName", "utrNumber", "amount", "paymentDate", "paymentTime", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentScreenshot": {
+      "title": "PaymentScreenshot",
+      "description": "Private payment screenshot image readable strictly by uploader and admins.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "imageDataUrl": { "type": "string", "maxLength": 950000 },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 100 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionId", "userId", "imageDataUrl", "mimeType", "fileName", "uploadedAt"]
+    },
+    "UtrIndex": {
+      "title": "UtrIndex",
+      "description": "Unique index preventing duplicate UTR/transaction submissions.",
+      "type": "object",
+      "properties": {
+        "utrNumber": { "type": "string", "maxLength": 64 },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["utrNumber", "submissionId", "userId", "createdAt"]
+    },
+    "MatchResultScreenshot": {
+      "title": "MatchResultScreenshot",
+      "description": "Official match result screenshot uploaded by admin; publicly readable only when published.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "maxLength": 128 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "imageDataUrl": { "type": "string", "maxLength": 950000 },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 100 },
+        "published": { "type": "boolean" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "tournamentId", "imageDataUrl", "mimeType", "fileName", "published", "uploadedBy", "updatedAt"]
+    },
+    "PlayerMatchStat": {
+      "title": "PlayerMatchStat",
+      "description": "Verified player-level match kills entered by admin for Top Fraggers; drafts hidden publicly.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "tournamentName": { "type": "string", "maxLength": 100 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "matchNumber": { "type": "number" },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "playerName": { "type": "string", "maxLength": 60 },
+        "freeFireUid": { "type": "string", "maxLength": 32 },
+        "publicUid": { "type": "boolean" },
+        "kills": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "enteredBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "matchId", "matchNumber", "teamId", "teamName", "playerName", "kills", "status", "enteredBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Player and admin profiles; email/phone read restricted to owner or admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Privileged admin allowlist documents."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Esports squads registered on GH LEAGUES."
+    },
+    "/teamInvitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/TeamInvitation" },
+      "description": "Squad invitations managed by captains and invitees."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Public tournament listings and admin-managed rules."
+    },
+    "/tournamentQrCodes/{tournamentId}": {
+      "schema": { "$ref": "#/entities/TournamentQrCode" },
+      "description": "Unique UPI QR code per tournament."
+    },
+    "/tournamentRegistrations/{regId}": {
+      "schema": { "$ref": "#/entities/TournamentRegistration" },
+      "description": "Squad registrations per tournament."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Public match schedule and status."
+    },
+    "/matchRoomDetails/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRoomDetails" },
+      "description": "Restricted room ID and password for participating players and admins."
+    },
+    "/matchResults/{resultId}": {
+      "schema": { "$ref": "#/entities/MatchResult" },
+      "description": "Official calculated match results."
+    },
+    "/matchResultScreenshots/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchResultScreenshot" },
+      "description": "Official match result screenshots readable publicly when published."
+    },
+    "/playerMatchStats/{statId}": {
+      "schema": { "$ref": "#/entities/PlayerMatchStat" },
+      "description": "Verified player-level kills powering Top Fraggers when published."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Private manual UPI QR payment records."
+    },
+    "/paymentSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/PaymentSubmission" },
+      "description": "Manual QR/UPI payment submissions pending admin verification."
+    },
+    "/paymentScreenshots/{submissionId}": {
+      "schema": { "$ref": "#/entities/PaymentScreenshot" },
+      "description": "Private screenshot images strictly readable by owner and admins."
+    },
+    "/utrIndex/{utrKey}": {
+      "schema": { "$ref": "#/entities/UtrIndex" },
+      "description": "Duplicate UTR guard index."
+    },
+    "/prizes/{prizeId}": {
+      "schema": { "$ref": "#/entities/Prize" },
+      "description": "Tournament prize payouts and published winners."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Public league announcements."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private user notifications."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact and support form messages."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WebsiteSettings" },
+      "description": "Global site settings and default Free Fire scoring formula."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin action audit trail."
+    }
+  }
+}
